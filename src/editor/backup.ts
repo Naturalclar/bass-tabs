@@ -1,5 +1,5 @@
 import type { Score } from './model.ts'
-import { isScore, type StoredScore } from './storage.ts'
+import { fromVersion6, isScore, type StoredScore } from './storage.ts'
 
 /**
  * The whole library as one file, so the scores can leave the browser.
@@ -54,6 +54,10 @@ export function fromBackup(text: string): ImportResult {
 
   const scores = backup.scores
     .map((entry) => (typeof entry === 'object' && entry !== null ? entry.score : null))
+    // A backup made before chord symbols existed (#105) holds scores without
+    // them. The file format itself did not change, so this is the score's
+    // own lift rather than a new FORMAT_VERSION.
+    .map(fromVersion6)
     .filter((score): score is Score => isScore(score))
   if (scores.length === 0) return { ok: false, reason: 'no-scores' }
   return { ok: true, scores }

@@ -254,6 +254,7 @@ export async function fromTabImage(file: File, title: string): Promise<ImageImpo
     keyFifths: 0,
     tempo: emptyScore().tempo,
     tuning: emptyScore().tuning,
+    chords: [],
   }
   const measures = intoMeasures(result.entries, base)
   if (measures.length > MAX_MEASURES) return { ok: false, reason: 'too-long' }

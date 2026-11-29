@@ -33,7 +33,7 @@ passing is not the same as CI passing — the build and the print checks are not
 
 The only tests are the Playwright specs in `tests/` — `print.spec.ts` for imported files, and
 one spec per editor area for scores written in the app (`editor-input`, `library`,
-`import-export`, `midi`, `ascii-tab`, `chord-chart`, `image-import`, `video-import`, `audio`, `beats`, `playback`, `appearance`, sharing
+`import-export`, `midi`, `ascii-tab`, `chord-chart`, `chords`, `image-import`, `video-import`, `audio`, `beats`, `playback`, `appearance`, sharing
 `tests/helpers.ts`), plus `bundle.spec.ts` for what the first load is allowed to carry; there are no unit tests. `pnpm test:print` runs them all — it builds and
 serves the app itself, so it needs no running dev server.
 
@@ -298,6 +298,25 @@ reason (mapped to its notice by `importChordChart` in `importFile.ts`), never ro
 in one low octave (E1–D#2); `bassPosition` picks the string by least hand movement from the last
 fretted note, with open strings cheap but not free. The chord parsing and the position choice are
 exported separately because the patterns (#104) and audio chord estimation (#107) reuse them.
+
+`src/editor/chords.ts` holds the chord symbols a score keeps (#105). `Score.chords` is a flat
+list of `ChordMark { measure, at, symbol }`, attached to a place in the bar rather than to a
+note, so deleting or rewriting notes leaves the chords standing. `at` is in divisions and always
+a multiple of `CHORD_STEP` (an eighth). `normalizeChords` is the canonical shape (sorted, on the
+grid, inside the score, readable, one per place) and every edit that can strand a chord --
+`withTime`, `withMeasureCount`, `appendRun`, `withMeasureChords` -- passes through it;
+`isScore` refuses anything that is not already in that shape. The chord field over each bar of
+the tab grid reads and writes the same text as the chord-chart form (symbols split the bar
+evenly) plus `.` for "no change here", via `formatMeasureChords`/`parseMeasureChords`, and edits
+go through `commit()` like everything else. In MusicXML a chord is a `<harmony>` on the notation
+staff, written before the event it falls in with `<offset>` for the rest (OSMD ignores the
+offset and draws it at the event's start). OSMD prints its own label per `<kind>` and ignores
+the `text` attribute, so only spellings that map to a printable `<kind>` become `<harmony>`;
+anything else (`add9`, `7sus4`, tensions) is written as above-staff `<words>` tagged with an
+id starting `chord-text`, which is also how the importer tells it from ordinary text.
+`applyChordLabels` in `osmdOptions.ts` changes OSMD's "maj6" label to "6". The importer reads
+both forms, converts positions from the file's `<divisions>`, and skips (and counts, for the
+notice) chords it cannot hold exactly rather than rounding them.
 
 MusicXML's two numbering schemes run in opposite directions and are the easiest thing to break:
 `<string>` counts from the highest-pitched string (G is 1), `<staff-tuning line>` counts from the

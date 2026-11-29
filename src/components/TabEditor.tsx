@@ -1,9 +1,13 @@
-import { measureRemaining, type Entry, type TimeSignature } from '../editor/model.ts'
+import { formatMeasureChords, type MeasureChordsParse } from '../editor/chords.ts'
+import { measureRemaining, type ChordMark, type Entry, type TimeSignature } from '../editor/model.ts'
+import { ChordField } from './ChordField.tsx'
 import { TUNINGS, type TuningName } from '../editor/tuning.ts'
 import type { Cursor } from '../editor/useEditor.ts'
 
 type Props = {
   measures: Entry[][]
+  /** The score's chord symbols, drawn over their measures (#105). */
+  chords: ChordMark[]
   time: TimeSignature
   tuning: TuningName
   cursor: Cursor
@@ -13,6 +17,7 @@ type Props = {
   onPlace: (at: Cursor, stringNumber: number) => void
   /** Starts (or moves) playback at the start of the clicked measure. */
   onPlayFrom: (measure: number) => void
+  onChords: (measure: number, text: string) => MeasureChordsParse
   onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void
 }
 
@@ -41,7 +46,18 @@ function entryLabel(entry: Entry): string {
  * Each measure ends with an append slot, dropped once the measure is full: a
  * slot that can only refuse what you put in it is worse than no slot.
  */
-export function TabEditor({ measures, time, tuning, cursor, playingAt, onPlace, onPlayFrom, onKeyDown }: Props) {
+export function TabEditor({
+  measures,
+  chords,
+  time,
+  tuning,
+  cursor,
+  playingAt,
+  onPlace,
+  onPlayFrom,
+  onChords,
+  onKeyDown,
+}: Props) {
   return (
     <div
       className="tab-editor"
@@ -63,43 +79,55 @@ export function TabEditor({ measures, time, tuning, cursor, playingAt, onPlace, 
           >
             {measureIndex + 1}
           </button>
-          <div className="tab-measure__grid">
-            {appendableColumns(entries, time).map((entry, index, columns) => {
-              // With the append slot gone the cursor can sit past the last
-              // column, so the highlight falls back to the final one -- which
-              // is also the note the arrow keys move.
-              const highlighted = Math.min(cursor.index, columns.length - 1)
-              const selected = cursor.measure === measureIndex && highlighted === index
-              const sounding = playingAt?.measure === measureIndex && playingAt.index === index
-              return (
-                <div
-                  className={`tab-column${selected ? ' tab-column--selected' : ''}${
-                    sounding ? ' tab-column--playing' : ''
-                  }${entry ? '' : ' tab-column--append'}`}
-                  key={index}
-                >
-                  <span className="tab-column__value">{entry ? entryLabel(entry) : '+'}</span>
-                  {TUNINGS[tuning].map((string) => {
-                    const here =
-                      entry?.kind === 'note'
-                        ? entry.notes.find((note) => note.string === string.number)
-                        : undefined
-                    return (
-                      <button
-                        type="button"
-                        className={`tab-cell${here ? ' tab-cell--note' : ''}`}
-                        key={string.number}
-                        aria-label={`${measureIndex + 1} 小節目 ${index + 1} 番目 ${string.label} 弦`}
-                        onClick={() => onPlace({ measure: measureIndex, index }, string.number)}
-                      >
-                        {here ? here.fret : entry?.kind === 'rest' ? '' : '−'}
-                      </button>
-                    )
-                  })}
-                  {entry?.kind === 'rest' && <span className="tab-column__rest">休</span>}
-                </div>
-              )
-            })}
+          <div className="tab-measure__body">
+            {/* The same chords the page prints, from the same data, so what
+                the bar sits on stays visible while its notes are rewritten. */}
+            <ChordField
+              measure={measureIndex}
+              value={formatMeasureChords(
+                chords.filter((mark) => mark.measure === measureIndex),
+                time,
+              )}
+              onCommit={onChords}
+            />
+            <div className="tab-measure__grid">
+              {appendableColumns(entries, time).map((entry, index, columns) => {
+                // With the append slot gone the cursor can sit past the last
+                // column, so the highlight falls back to the final one -- which
+                // is also the note the arrow keys move.
+                const highlighted = Math.min(cursor.index, columns.length - 1)
+                const selected = cursor.measure === measureIndex && highlighted === index
+                const sounding = playingAt?.measure === measureIndex && playingAt.index === index
+                return (
+                  <div
+                    className={`tab-column${selected ? ' tab-column--selected' : ''}${
+                      sounding ? ' tab-column--playing' : ''
+                    }${entry ? '' : ' tab-column--append'}`}
+                    key={index}
+                  >
+                    <span className="tab-column__value">{entry ? entryLabel(entry) : '+'}</span>
+                    {TUNINGS[tuning].map((string) => {
+                      const here =
+                        entry?.kind === 'note'
+                          ? entry.notes.find((note) => note.string === string.number)
+                          : undefined
+                      return (
+                        <button
+                          type="button"
+                          className={`tab-cell${here ? ' tab-cell--note' : ''}`}
+                          key={string.number}
+                          aria-label={`${measureIndex + 1} 小節目 ${index + 1} 番目 ${string.label} 弦`}
+                          onClick={() => onPlace({ measure: measureIndex, index }, string.number)}
+                        >
+                          {here ? here.fret : entry?.kind === 'rest' ? '' : '−'}
+                        </button>
+                      )
+                    })}
+                    {entry?.kind === 'rest' && <span className="tab-column__rest">休</span>}
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
       ))}

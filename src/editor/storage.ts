@@ -4,11 +4,13 @@ import {
   MIN_TEMPO,
   NOTE_VALUES,
   emptyScore,
+  type ChordMark,
   type Entry,
   type Score,
   type TimeSignature,
 } from './model.ts'
 import { MAX_FRET, TUNINGS, type TuningName } from './tuning.ts'
+import { normalizeChords } from './chords.ts'
 
 /**
  * Reading and writing the one saved score.
@@ -45,7 +47,7 @@ const SCORE_KEY_PREFIX = 'bass-tabs:score:'
  * changes in a way the validator below would still accept -- a renamed field
  * with a compatible type, a changed unit, a changed meaning.
  */
-const STORAGE_VERSION = 6
+const STORAGE_VERSION = 7
 
 const BEAT_TYPES = [1, 2, 4, 8, 16]
 
@@ -117,8 +119,39 @@ export function isScore(value: unknown): value is Score {
   const tuning = value.tuning as TuningName
   if (!Array.isArray(value.measures)) return false
   if (value.measures.length < 1 || value.measures.length > MAX_MEASURES) return false
-  return value.measures.every(
-    (measure) => Array.isArray(measure) && measure.every((entry) => isEntry(entry, tuning)),
+  if (
+    !value.measures.every(
+      (measure) => Array.isArray(measure) && measure.every((entry) => isEntry(entry, tuning)),
+    )
+  ) {
+    return false
+  }
+  return areChords(value.chords, value.measures.length, value.time)
+}
+
+/**
+ * Chords must already be in the canonical shape `normalizeChords` produces:
+ * every mark inside the score, on the grid, readable, sorted, no two at one
+ * place. Comparing against the normalised copy checks all of that at once,
+ * and anything that differs is a value this app never wrote.
+ */
+function areChords(value: unknown, measureCount: number, time: TimeSignature): boolean {
+  if (!Array.isArray(value)) return false
+  const marks = value.every(
+    (mark) =>
+      isRecord(mark) &&
+      typeof mark.measure === 'number' &&
+      typeof mark.at === 'number' &&
+      typeof mark.symbol === 'string',
+  )
+  if (!marks) return false
+  const normalized = normalizeChords(value as ChordMark[], measureCount, time)
+  return (
+    normalized.length === value.length &&
+    normalized.every((mark, index) => {
+      const original = value[index] as ChordMark
+      return mark.measure === original.measure && mark.at === original.at && mark.symbol === original.symbol
+    })
   )
 }
 
@@ -179,6 +212,16 @@ function fromVersion2(value: unknown): unknown {
   }
 }
 
+/**
+ * Version 6 had no chord symbols (#105). A score written before them simply
+ * has none. Exported because a backup file carries scores of whatever
+ * version wrote it -- see `fromBackup`.
+ */
+export function fromVersion6(value: unknown): unknown {
+  if (!isRecord(value) || 'chords' in value) return value
+  return { ...value, chords: [] }
+}
+
 /** Version 3 had no tempo; the default fills in, same style as fromVersion2. */
 function fromVersion3(value: unknown): unknown {
   if (!isRecord(value)) return value
@@ -215,6 +258,7 @@ function readScore(id: ScoreId): Score | null {
     3: fromVersion3,
     4: fromVersion4,
     5: fromVersion5,
+    6: fromVersion6,
   }
   const from = parsed.version
   if (typeof from !== 'number' || from < 2 || from > STORAGE_VERSION) return null

@@ -7,6 +7,13 @@ import {
   type Score,
   type TimeSignature,
 } from './model.ts'
+import {
+  chordsInMeasure,
+  formatMeasureChords,
+  parseMeasureChords,
+  withMeasureChords,
+  type MeasureChordsParse,
+} from './chords.ts'
 import { toMusicXml } from './musicxml.ts'
 import { FOUR_STRING, MAX_FRET, TUNINGS, type TuningName } from './tuning.ts'
 import { useLibrary } from './useLibrary.ts'
@@ -291,6 +298,26 @@ export function useEditor() {
     [commit, cursor, score],
   )
 
+  /**
+   * Replaces one measure's chord symbols from what was typed in its chord
+   * field (#105). A refusal changes nothing and is handed back for the field
+   * to show; a value equal to what is already there commits nothing, so
+   * tabbing through the fields does not fill the undo history.
+   */
+  const setMeasureChords = useCallback(
+    (measure: number, text: string): MeasureChordsParse => {
+      const parsed = parseMeasureChords(text, measure, score.time)
+      if (!parsed.ok) return parsed
+      const next = withMeasureChords(score, measure, parsed.marks)
+      const same =
+        formatMeasureChords(chordsInMeasure(next, measure), score.time) ===
+        formatMeasureChords(chordsInMeasure(score, measure), score.time)
+      if (!same) commit(next, cursor)
+      return parsed
+    },
+    [commit, cursor, score],
+  )
+
   const setTitle = useCallback(
     (title: string) => {
       // One key for the whole field, so typing a name is a single undo.
@@ -376,6 +403,7 @@ export function useEditor() {
     setTempo,
     setTuning,
     setTitle,
+    setMeasureChords,
     setMeasureCount,
     scores: library.scores,
     currentId,
