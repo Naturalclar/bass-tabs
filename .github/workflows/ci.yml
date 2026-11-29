@@ -36,7 +36,11 @@ jobs:
   # the page count comes from OSMD's pagination and the paper size from CSS the
   # printer resolves. This job builds, serves, and prints to PDF for real.
   print:
-    runs-on: ubuntu-latest
+    # Pinned for the same reason @playwright/test is: the browser build is part
+    # of what the measurements assume. ubuntu-latest moved to 26.04, which
+    # Playwright 1.56.1 has no Chromium for, and the job failed before running
+    # a single test (#110). Move this together with a Playwright upgrade.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       # Before setup-node: its `cache: pnpm` asks pnpm where the store lives, so
