@@ -231,6 +231,21 @@ terms forbid downloading outside YouTube's own features, which is why this path 
 real time. Tests stub `getDisplayMedia` with a synthetic song played into a
 `MediaStreamAudioDestinationNode`.
 
+Chord reading has two engines behind one seam (#122). `songEngine.ts` runs `trackSong` once,
+then hands `analyzeTrack` a `ChordReader` (beats in, one symbol or null per beat out): the
+template reader from `songDraft.ts`, or the ChordMini model. The model path is `cqt.ts` (librosa
+0.11's `cqt` reproduced: one early 22050→11025 downsample, a per-octave 512-point kernel, √2 gain
+between octaves, `scale=True`), `chordModel.ts` (pure: batching 16×108 frames, 9-frame smoothing,
+class → symbol, beat majority vote) and `chordModelRuntime.ts` (onnxruntime-web, model fetch).
+The model file is pinned to a Hugging Face revision and checked against its SHA-256 before use;
+a mismatch is an error, never a silent fallback, and its message prints the hash it got. The
+runtime is imported dynamically from the worker so its ~15 MB WASM never lands in first load
+(`bundle.spec.ts` checks), with `numThreads = 1` because Pages sends no COOP/COEP headers.
+Feature normalisation lives inside the ONNX graph, so do not normalise in TS. Any failure in
+the model path surfaces as `model-unavailable`, which suggests the standard engine. The CI
+browser test downloads the real model, so it needs the network; the pure maths has its own
+spec (`chord-model.spec.ts`).
+
 `src/editor/storage.ts` owns the saved scores: one key per score plus an index naming them and
 remembering which was open. Per-score keys are what let an edit write only the score being edited —
 the app saves on every keystroke, and rewriting the whole library that often would get slower with

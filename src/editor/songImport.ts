@@ -4,16 +4,19 @@
  */
 
 import { decodeMonoSamples } from './audioImport.ts'
-import { analyzeSong, type SongAnalysis } from './songDraft.ts'
+import type { ChordEngine, EngineAnalysis, SongRequest } from './songEngine.ts'
 
-export type SongFileAnalysis = SongAnalysis | { ok: false; reason: 'undecodable' }
+export type SongFileAnalysis = EngineAnalysis | { ok: false; reason: 'undecodable' }
 
-function inWorker(samples: Float32Array, sampleRate: number): Promise<SongAnalysis> {
+async function inWorker(request: SongRequest): Promise<EngineAnalysis> {
   // Worker が作れない環境でも解析はできる: 画面が固まるだけ。
-  if (typeof Worker === 'undefined') return Promise.resolve(analyzeSong(samples, sampleRate))
+  if (typeof Worker === 'undefined') {
+    const { analyzeWith } = await import('./songEngine.ts')
+    return analyzeWith(request)
+  }
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./songWorker.ts', import.meta.url), { type: 'module' })
-    worker.addEventListener('message', (event: MessageEvent<SongAnalysis>) => {
+    worker.addEventListener('message', (event: MessageEvent<EngineAnalysis>) => {
       worker.terminate()
       resolve(event.data)
     })
@@ -21,13 +24,13 @@ function inWorker(samples: Float32Array, sampleRate: number): Promise<SongAnalys
       worker.terminate()
       reject(new Error(event.message))
     })
-    worker.postMessage({ samples, sampleRate }, [samples.buffer])
+    worker.postMessage(request, [request.samples.buffer])
   })
 }
 
 /** 音声ファイルでも、タブから録った音 (#119) でも: どちらもデコードできるバイト列。 */
-export async function analyzeSongFile(file: Blob): Promise<SongFileAnalysis> {
+export async function analyzeSongFile(file: Blob, engine: ChordEngine = 'standard'): Promise<SongFileAnalysis> {
   const audio = await decodeMonoSamples(await file.arrayBuffer())
   if (!audio) return { ok: false, reason: 'undecodable' }
-  return inWorker(audio.samples, audio.sampleRate)
+  return inWorker({ samples: audio.samples, sampleRate: audio.sampleRate, engine })
 }
