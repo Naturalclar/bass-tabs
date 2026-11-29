@@ -6,6 +6,7 @@ import { TabEditor } from './components/TabEditor'
 import { ScoreList } from './components/ScoreList'
 import type { SongDraft } from './components/SongDraftForm'
 import { VideoImport } from './components/VideoImport'
+import { PatternRebuild } from './components/PatternRebuild'
 import { useOsmd } from './score/useOsmd'
 import { useEditor } from './editor/useEditor.ts'
 import { useEditorKeyboard } from './editor/useEditorKeyboard.ts'
@@ -277,6 +278,11 @@ export default function App() {
                 onConnectMidi={() => void midi.connect()}
                 onExport={handleExport}
                 onExportMidi={handleExportMidi}
+              />
+              <PatternRebuild
+                measure={editor.cursor.measure + 1}
+                hasChords={editor.score.chords.length > 0}
+                onRebuild={editor.rebuildFromChords}
               />
               <TabEditor
                 measures={editor.score.measures}

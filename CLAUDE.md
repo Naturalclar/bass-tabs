@@ -343,6 +343,14 @@ id starting `chord-text`, which is also how the importer tells it from ordinary 
 both forms, converts positions from the file's `<divisions>`, and skips (and counts, for the
 notice) chords it cannot hold exactly rather than rounding them.
 
+`N.C.` is a chord mark too (`isChordSymbol`), so "no chord from here" is not mistaken for the
+previous chord carrying on; it is written as chord-text words and `<kind>none</kind>` reads back
+as `N.C.`. `rebuildBass` (#117) rewrites the bass from the marks in a pattern: it builds the
+progression for the whole score (carrying the last chord across measures, `N.C.` as rests) and
+runs `bassLine` once from the top, then swaps in only the requested measures that have marks,
+so rebuilding one measure gives exactly what rebuilding all would there. 4/4 only -- `figure`'s
+note values cover shares of 1, 2, 4 and 8 eighths, and a 3/4 half (three eighths) has none.
+
 MusicXML's two numbering schemes run in opposite directions and are the easiest thing to break:
 `<string>` counts from the highest-pitched string (G is 1), `<staff-tuning line>` counts from the
 bottom staff line (the lowest string is 1). `tuning.ts` holds the conversion; don't inline the

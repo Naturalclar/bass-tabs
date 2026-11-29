@@ -11,9 +11,12 @@ import {
   chordsInMeasure,
   formatMeasureChords,
   parseMeasureChords,
+  rebuildBass,
   withMeasureChords,
+  type BassRebuild,
   type MeasureChordsParse,
 } from './chords.ts'
+import type { Pattern } from './chordChart.ts'
 import { toMusicXml } from './musicxml.ts'
 import { FOUR_STRING, MAX_FRET, TUNINGS, type TuningName } from './tuning.ts'
 import { useLibrary } from './useLibrary.ts'
@@ -318,6 +321,22 @@ export function useEditor() {
     [commit, cursor, score],
   )
 
+  /**
+   * Rewrites the bass from the chords the score keeps, in another pattern
+   * (#117): the cursor's measure, or every measure that has chords. One
+   * commit, so one undo puts the old notes back.
+   */
+  const rebuildFromChords = useCallback(
+    (pattern: Pattern, scope: 'measure' | 'all'): BassRebuild => {
+      const rebuilt = rebuildBass(score, pattern, scope === 'measure' ? cursor.measure : undefined)
+      if (!rebuilt.ok) return rebuilt
+      const length = rebuilt.score.measures[cursor.measure]?.length ?? 0
+      commit(rebuilt.score, { measure: cursor.measure, index: Math.min(cursor.index, length) })
+      return rebuilt
+    },
+    [commit, cursor, score],
+  )
+
   const setTitle = useCallback(
     (title: string) => {
       // One key for the whole field, so typing a name is a single undo.
@@ -404,6 +423,7 @@ export function useEditor() {
     setTuning,
     setTitle,
     setMeasureChords,
+    rebuildFromChords,
     setMeasureCount,
     scores: library.scores,
     currentId,
