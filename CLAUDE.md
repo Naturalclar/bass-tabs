@@ -33,7 +33,7 @@ passing is not the same as CI passing — the build and the print checks are not
 
 The only tests are the Playwright specs in `tests/` — `print.spec.ts` for imported files, and
 one spec per editor area for scores written in the app (`editor-input`, `library`,
-`import-export`, `midi`, `ascii-tab`, `chord-chart`, `chords`, `image-import`, `video-import`, `audio`, `beats`, `playback`, `appearance`, sharing
+`import-export`, `midi`, `ascii-tab`, `chord-chart`, `chords`, `image-import`, `video-import`, `audio`, `beats`, `chord-estimate`, `playback`, `appearance`, sharing
 `tests/helpers.ts`), plus `bundle.spec.ts` for what the first load is allowed to carry; there are no unit tests. `pnpm test:print` runs them all — it builds and
 serves the app itself, so it needs no running dev server.
 
@@ -197,6 +197,18 @@ guessed harder. The downbeat is the 4-beat phase with the most low-band (kick an
 `downbeatConfident` is false when that phase does not clearly win, and `downbeatPhase` takes
 any per-beat strength so #107's chord changes can be added in. As in audio.ts, the tempo found
 here is a proposal, never written to `Score.tempo` without the person confirming it.
+
+`src/editor/chordEstimate.ts` reads one chord per beat from a mixed song (#107), on the beats
+from beats.ts. Chroma counts only spectral *peaks*, each placed at its parabolically
+interpolated frequency: summing every bin lets the noise floor win for whichever pitch class
+owns the most bins, and at 8192 points a bin (5.4 Hz) is wider than a semitone below ~90 Hz,
+so E1 lands on F unless the peak is interpolated. Beats are matched (Pearson) against 24
+major/minor triad templates only -- sevenths and tensions add errors and a bass draft needs
+just the root and the third. A Viterbi pass whose switch penalty is paid twice for a one-beat
+detour keeps passing chords out, and a beat no template reaches `MIN_CORRELATION` on is `null`
+(no chord) rather than a plausible guess, so the person can tell guessed bars from read ones. A
+slash chord is only written when the bass chroma's winner holds a majority of the chord's run
+and is its third or fifth. `chordSymbol` spells the result so `parseChord` reads it back.
 
 `src/editor/storage.ts` owns the saved scores: one key per score plus an index naming them and
 remembering which was open. Per-score keys are what let an edit write only the score being edited —
