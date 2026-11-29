@@ -6,6 +6,7 @@ import {
   formatMeasureChords,
   normalizeChords,
   parseMeasureChords,
+  rebuildBass,
   withMeasureChords,
 } from '../src/editor/chords.ts'
 import { fromChordChart } from '../src/editor/chordChart.ts'
@@ -136,6 +137,72 @@ test.describe('譜面のコード', () => {
   })
 })
 
+test.describe('N.C. (コード無し) の印', () => {
+  test('欄で打てて、書き方の揺れは N.C. に揃う', () => {
+    const parsed = parseMeasureChords('C NC', 0, FOUR_FOUR)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    const score = withMeasureChords(emptyScore(), 0, parsed.marks)
+    expect(formatMeasureChords(score.chords, FOUR_FOUR)).toBe('C N.C.')
+    expect(isScore(score)).toBe(true)
+  })
+
+  test('MusicXML には文字で書く (取り込みで同じ印として戻る)', () => {
+    const xml = chordXml('N.C.', 0)
+    expect(xml).toContain('<words>N.C.</words>')
+    expect(xml).toContain('id="chord-text"')
+  })
+})
+
+test.describe('コードから型で作り直す (#117)', () => {
+  const made = (text: string, pattern: Parameters<typeof fromChordChart>[2] = 'root-8') => {
+    const result = fromChordChart(text, 'x', pattern)
+    if (!result.ok) throw new Error(result.reason)
+    return result.score
+  }
+
+  test('全部作り直すと、その型でコード譜から作ったのと同じ', () => {
+    // 同じコードを繰り返し書いた小節 (`C C`) はコードの位置には残らないので、
+    // 最少の区切りで書いた譜で比べる
+    const chart = '| C | Am | F G | C/E N.C. | E7 F#m7b5 B7 Em |'
+    for (const pattern of ['root-4', 'root-fifth', 'octave', 'approach'] as const) {
+      const rebuilt = rebuildBass(made(chart), pattern)
+      expect(rebuilt.ok && rebuilt.measures).toBe(5)
+      expect(rebuilt.ok && rebuilt.score.measures, pattern).toEqual(made(chart, pattern).measures)
+      expect(rebuilt.ok && isScore(rebuilt.score)).toBe(true)
+    }
+  })
+
+  test('1 小節だけでも、全部作り直したときのその小節と同じ形。ほかは触らない', () => {
+    const score = made('| C | Am | F | G |')
+    const one = rebuildBass(score, 'approach', 1)
+    const all = rebuildBass(score, 'approach')
+    expect(one.ok && one.measures).toBe(1)
+    if (!one.ok || !all.ok) return
+    expect(one.score.measures[1]).toEqual(all.score.measures[1])
+    expect(one.score.measures[0]).toEqual(score.measures[0])
+    expect(one.score.measures[2]).toEqual(score.measures[2])
+  })
+
+  test('小節の頭に無いコードは前から続け、コードの無い小節は触らない', () => {
+    const base = withMeasureCount(made('| C | G |'), { measure: 0, index: 0 }, 3).score
+    // 2 小節目は後半にだけ G、3 小節目はコード無しで手で入れた音のまま
+    const score: Score = { ...base, chords: [mark(0, 0, 'C'), mark(1, 48, 'G')] }
+    const rebuilt = rebuildBass(score, 'root-4')
+    expect(rebuilt.ok && rebuilt.measures).toBe(2)
+    if (!rebuilt.ok) return
+    expect(rebuilt.score.measures[1]).toEqual(made('| C | C G |', 'root-4').measures[1])
+    expect(rebuilt.score.measures[2]).toEqual(score.measures[2])
+  })
+
+  test('作れないときは理由を返す', () => {
+    expect(rebuildBass(emptyScore(), 'root-8')).toEqual({ ok: false, reason: 'no-chords' })
+    expect(rebuildBass(made('| C | G |'), 'root-8', 5)).toEqual({ ok: false, reason: 'no-chords' })
+    const waltz = withTime(made('| C |'), { beats: 3, beatType: 4 })
+    expect(rebuildBass(waltz, 'root-8')).toEqual({ ok: false, reason: 'time' })
+  })
+})
+
 test.describe('MusicXML のコード', () => {
   test('書ける綴りは <harmony>: ルート・種類・ベース、元の綴りは text に残す', () => {
     const xml = chordXml('C#m7/G#', 0)
@@ -246,7 +313,7 @@ test('欄でコードを打ち替え・消し、取り消しで戻せる', async
 
 test('書き出した MusicXML を取り込むとコードも戻る', async ({ page }) => {
   await openEditor(page)
-  await fromChart(page, '| C | F G | Cadd9 | Bbmaj7/D |')
+  await fromChart(page, '| C | F G | Cadd9 | Bbmaj7/D | C N.C. |')
   const saved = await saveDownload(page, 'MusicXML を書き出す', 'chords.musicxml')
   await page.setInputFiles('.sidebar input[type="file"]', saved)
   await expect(page.locator('.sidebar__notice')).toHaveText('1 曲を取り込みました')
@@ -255,6 +322,7 @@ test('書き出した MusicXML を取り込むとコードも戻る', async ({ p
   await expect(page.getByLabel('2 小節目のコード')).toHaveValue('F G')
   await expect(page.getByLabel('3 小節目のコード')).toHaveValue('Cadd9')
   await expect(page.getByLabel('4 小節目のコード')).toHaveValue('Bbmaj7/D')
+  await expect(page.getByLabel('5 小節目のコード')).toHaveValue('C N.C.')
 })
 
 test('コード入りの見本はコードネームを印字する', async ({ page }) => {
@@ -305,4 +373,23 @@ test('ほかのソフトの MusicXML のコードも、置ける位置のもの�
   )
   await expect(page.getByLabel('1 小節目のコード')).toHaveValue('Am7 D7')
   await expect(page.getByLabel('2 小節目のコード')).toHaveValue('')
+})
+
+test('コードから別の型で作り直し、取り消しで戻せる', async ({ page }) => {
+  await openEditor(page)
+  await fromChart(page, '| C | F |')
+  await expect(page.locator('.tab-cell--note')).toHaveText([...Array(8).fill('3'), ...Array(8).fill('1')])
+
+  await page.getByLabel('コードから作り直す').selectOption({ label: 'ルート 4 分' })
+  await page.getByRole('button', { name: '全部', exact: true }).click()
+  await expect(page.locator('.pattern-rebuild [role="status"]')).toHaveText(
+    '2 小節を「ルート 4 分」で作り直しました（取り消しで戻せます）',
+  )
+  await expect(page.locator('.tab-cell--note')).toHaveText([...Array(4).fill('3'), ...Array(4).fill('1')])
+  // コードはそのまま
+  await expect(page.getByLabel('2 小節目のコード')).toHaveValue('F')
+
+  await page.locator('.tab-editor').focus()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.tab-cell--note')).toHaveCount(16)
 })

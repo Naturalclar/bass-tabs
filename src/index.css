@@ -544,6 +544,20 @@ body {
   resize: vertical;
 }
 
+.pattern-rebuild {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+  font-size: 0.85rem;
+}
+
+.pattern-rebuild__message {
+  font-size: 0.72rem;
+  color: var(--ui-muted);
+}
+
 .song-draft__confirm {
   display: flex;
   flex-direction: column;
@@ -595,6 +609,7 @@ body {
   .toolbar,
   .editor-panel,
   .tab-editor,
+  .pattern-rebuild,
   .sidebar,
   .sheet__placeholder {
     display: none !important;

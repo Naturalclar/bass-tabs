@@ -219,7 +219,7 @@ test.describe('コード無し (N.C.)', () => {
     }
   })
 
-  test('N.C. の長さは休符になり、コード記号は付かない', () => {
+  test('N.C. の長さは休符になり、コード記号は N.C. で残る', () => {
     expect(shapes('| C | N.C. | F N.C. | N.C. G N.C. N.C. |')).toEqual([
       '3:3 3:3 3:3 3:3 3:3 3:3 3:3 3:3',
       'r1',
@@ -230,7 +230,9 @@ test.describe('コード無し (N.C.)', () => {
     expect(result.ok && result.chords).toBe(2)
     expect(result.ok && result.score.chords.map((mark) => `${mark.measure}@${mark.at}:${mark.symbol}`)).toEqual([
       '0@0:C',
+      '1@0:N.C.',
       '2@0:F',
+      '2@48:N.C.',
     ])
   })
 

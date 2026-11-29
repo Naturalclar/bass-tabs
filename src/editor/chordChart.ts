@@ -347,14 +347,13 @@ export type ChordChartImport =
 
 /**
  * 入力したコード進行を、譜面に残すコード記号にする (#105)。小節の中の
- * コードは小節を等分した位置に付く -- 音を刻んだのと同じ割り方。
+ * コードは小節を等分した位置に付く -- 音を刻んだのと同じ割り方。`N.C.` も
+ * 残す: 消すと、休符の所が前のコードの続きに見える。
  */
 function chordMarks(bars: Progression, time: TimeSignature): ChordMark[] {
   const capacity = measureCapacity(time)
   return bars.flatMap((bar, measure) =>
-    bar.flatMap((chord, index) =>
-      chord ? [{ measure, at: (capacity / bar.length) * index, symbol: chord.symbol }] : [],
-    ),
+    bar.map((chord, index) => ({ measure, at: (capacity / bar.length) * index, symbol: chord?.symbol ?? 'N.C.' })),
   )
 }
 

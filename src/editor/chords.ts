@@ -9,8 +9,18 @@
  * 単位と同じで、実際の譜面でコードが 8 分より細かく変わることはまず無い。
  */
 
-import { parseChord } from './chordChart.ts'
+import { bassLine, isNoChord, parseChord, type Pattern, type Progression } from './chordChart.ts'
 import { CHORD_STEP, measureCapacity, type ChordMark, type Score, type TimeSignature } from './model.ts'
+import { TUNINGS } from './tuning.ts'
+
+/**
+ * 譜面に置ける記号か: 読めるコードか、`N.C.` (コード無し)。N.C. も置くのは、
+ * 「ここから先はコードが無い」が前のコードの続きと区別できるようにするため
+ * -- 紙のコード譜と同じで、型の付け替え (#117) もそこを休符にする。
+ */
+export function isChordSymbol(symbol: string): boolean {
+  return isNoChord(symbol) || parseChord(symbol) !== null
+}
 
 /** 小節の中でコードを置ける位置の数。4/4 なら 8。 */
 export function chordSlots(time: TimeSignature): number {
@@ -34,8 +44,10 @@ export function normalizeChords(
     if (!Number.isInteger(mark.measure) || mark.measure < 0 || mark.measure >= measureCount) continue
     if (!Number.isInteger(mark.at) || mark.at < 0 || mark.at >= capacity) continue
     if (mark.at % CHORD_STEP !== 0) continue
-    const symbol = mark.symbol.trim()
-    if (parseChord(symbol) === null) continue
+    const trimmed = mark.symbol.trim()
+    if (!isChordSymbol(trimmed)) continue
+    // N.C. の書き方の揺れ (NC、N) は 1 つの綴りに揃える
+    const symbol = isNoChord(trimmed) ? 'N.C.' : trimmed
     byPlace.set(`${mark.measure}:${mark.at}`, { measure: mark.measure, at: mark.at, symbol })
   }
   return [...byPlace.values()].sort((a, b) => a.measure - b.measure || a.at - b.at)
@@ -92,7 +104,7 @@ export function parseMeasureChords(
   const marks: ChordMark[] = []
   for (const [index, token] of tokens.entries()) {
     if (token === '.') continue
-    if (parseChord(token) === null) return { ok: false, reason: 'unknown-chord', symbol: token }
+    if (!isChordSymbol(token)) return { ok: false, reason: 'unknown-chord', symbol: token }
     marks.push({ measure, at: index * width, symbol: token })
   }
   return { ok: true, marks }
@@ -239,14 +251,16 @@ export function numberChordDirections(xml: string): string {
 }
 
 /**
- * `<harmony>` から記号を組み立てる。書けない形 (ルートが無い、`<kind>` が
- * `other` や `none`、`text` 無しの `<degree>` 付き) は null。
+ * `<harmony>` から記号を組み立てる。`<kind>` が `none` なら `N.C.`。書けない
+ * 形 (ルートが無い、`<kind>` が `other`、`text` 無しの `<degree>` 付き) は null。
  *
  * `text` 属性があって読める記号になるなら、その綴りを使う。このアプリが
  * 書いたファイルは `text` に元の綴りを残しているので、`CM7` は `CM7` の
  * まま戻る。MuseScore なども `text` に表示どおりの綴りを書く。
  */
 export function symbolOfHarmony(harmony: Element): string | null {
+  // `<kind>none</kind>` は MusicXML の N.C.。ルートは形だけなので見ない。
+  if (harmony.querySelector('kind')?.textContent?.trim() === 'none') return 'N.C.'
   const root = harmony.querySelector('root')
   const step = root?.querySelector('root-step')?.textContent?.trim() ?? ''
   if (!/^[A-G]$/.test(step)) return null
@@ -279,4 +293,61 @@ export function symbolOfHarmony(harmony: Element): string | null {
 function accidentalText(alter: string | null | undefined): string | null {
   const value = alter === null || alter === undefined || alter.trim() === '' ? 0 : Number(alter)
   return value === 0 ? '' : value === 1 ? '#' : value === -1 ? 'b' : null
+}
+
+// ---------------------------------------------------------------------------
+// 型の付け替え (#117)
+
+export type BassRebuild =
+  | { ok: true; score: Score; measures: number }
+  | { ok: false; reason: 'no-chords' | 'time' }
+
+/**
+ * 譜面に残ったコードから、ベースを型 (#104) で作り直す。`only` を渡せば
+ * その小節だけ、渡さなければコードのある小節すべて。
+ *
+ * 小節の頭にコードが無ければ前から続くコードを使う -- コード譜を読む
+ * のと同じ。`N.C.` の所と、曲の頭でまだコードが無い所は休符。コードが 1 つも付いていない小節は
+ * 触らない: 作り直す手がかりが無く、手で入れた音を消すだけになる。
+ *
+ * ルートの位置と経過音は前後の小節を見て決まるので、生成はいつも曲の
+ * 頭から通してやり、作り直す小節だけを差し替える。1 小節だけ作り直しても、
+ * 全部作り直したときのその小節と同じ形になる。
+ *
+ * 4/4 だけ: 型の音価が 8 分 1・2・4・8 個ぶんで書けるのは 4/4 の等分だけで、
+ * 3/4 の半分 (8 分 3 つ) は 1 つの音価で書けない。
+ */
+export function rebuildBass(score: Score, pattern: Pattern, only?: number): BassRebuild {
+  if (score.time.beats !== 4 || score.time.beatType !== 4) return { ok: false, reason: 'time' }
+  const slots = chordSlots(score.time)
+  const progression: Progression = []
+  const targets: number[] = []
+  let carried: string | null = null
+  score.measures.forEach((_, measure) => {
+    const marks = chordsInMeasure(score, measure)
+    const symbols: (string | null)[] = []
+    for (let slot = 0; slot < slots; slot++) {
+      const mark = marks.find((candidate) => candidate.at === slot * CHORD_STEP)
+      if (mark) carried = mark.symbol
+      symbols.push(carried)
+    }
+    progression.push(fewestParts(symbols).map((symbol) => (symbol === null || isNoChord(symbol) ? null : parseChord(symbol))))
+    if (marks.length > 0 && (only === undefined || only === measure)) targets.push(measure)
+  })
+  if (targets.length === 0) return { ok: false, reason: 'no-chords' }
+  const lines = bassLine(progression, score.time, TUNINGS[score.tuning], pattern)
+  const measures = score.measures.map((entries, measure) => (targets.includes(measure) ? lines[measure] : entries))
+  return { ok: true, score: { ...score, measures }, measures: targets.length }
+}
+
+/** 位置ごとの記号を、小節を等分する最少の個数にまとめる (`C C C C` → `C`)。 */
+function fewestParts<T>(symbols: T[]): T[] {
+  for (let parts = 1; parts <= symbols.length; parts++) {
+    if (symbols.length % parts !== 0) continue
+    const size = symbols.length / parts
+    if (symbols.every((symbol, index) => symbol === symbols[index - (index % size)])) {
+      return symbols.filter((_, index) => index % size === 0)
+    }
+  }
+  return symbols
 }
