@@ -161,6 +161,7 @@ test.describe('dark colour scheme', () => {
         '.editor-field',
         '.editor-help',
         '.tab-cell--note',
+        '.chord-field',
       ]
       return selectors.map((selector) => {
         const element = document.querySelector(selector)

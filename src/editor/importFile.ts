@@ -207,7 +207,11 @@ async function read(file: File): Promise<ImportOutcome> {
                 : 'ファイルを読めませんでした',
     }
   }
-  return { scores: [result.score], notice: '1 曲を取り込みました' }
+  // A chord the score cannot hold is skipped rather than rounded (#105); say
+  // how many, so a chart that lost its symbols does not look complete.
+  const skipped =
+    result.skippedChords > 0 ? `（置けないコード ${result.skippedChords} 個は外しました）` : ''
+  return { scores: [result.score], notice: `1 曲を取り込みました${skipped}` }
 }
 
 /**

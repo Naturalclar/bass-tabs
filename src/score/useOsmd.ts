@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay'
-import { A4_RENDER_WIDTH_PX, printOsmdOptions } from './osmdOptions'
+import { A4_RENDER_WIDTH_PX, applyChordLabels, printOsmdOptions } from './osmdOptions'
 
 export type ScoreStatus =
   | { kind: 'empty' }
@@ -56,6 +56,7 @@ export function useOsmd() {
     const container = containerRef.current
     if (!container) return
     const osmd = new OpenSheetMusicDisplay(container, printOsmdOptions)
+    applyChordLabels(osmd)
     osmdRef.current = osmd
     return () => {
       osmdRef.current = null

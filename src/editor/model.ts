@@ -68,6 +68,20 @@ export type Entry = Note | Rest
 
 export type TimeSignature = { beats: number; beatType: number }
 
+/**
+ * Where a chord symbol starts: which measure, how far into it, and what it
+ * says. A chord belongs to a place in the bar rather than to a note, so
+ * rewriting or deleting the notes under it leaves it standing (#105).
+ *
+ * `at` is in divisions, always a multiple of CHORD_STEP: an eighth note is the
+ * finest grid a chord change is written on in practice, and it is the step
+ * the chord-chart generator already divides bars by.
+ */
+export type ChordMark = { measure: number; at: number; symbol: string }
+
+/** The grid chord changes sit on: an eighth note, in divisions. */
+export const CHORD_STEP = 12
+
 export type Score = {
   title: string
   /** Circle-of-fifths count, as in MusicXML: negative is flats. */
@@ -86,6 +100,11 @@ export type Score = {
    */
   tuning: TuningName
   measures: Entry[][]
+  /**
+   * Chord symbols over the bars, sorted by measure then position, at most
+   * one per position. Empty when the score was written note by note.
+   */
+  chords: ChordMark[]
 }
 
 export const MIN_TEMPO = 30
@@ -136,5 +155,6 @@ export function emptyScore(): Score {
     tempo: 160,
     tuning: 'four',
     measures: [[], [], [], []],
+    chords: [],
   }
 }

@@ -467,6 +467,7 @@ export function fromMidi(bytes: Uint8Array, fallbackTitle: string): MidiImport {
       tempo: tempo === null ? base.tempo : clampTempo(Math.round(tempo)),
       tuning,
       measures,
+      chords: [],
     },
   }
 }

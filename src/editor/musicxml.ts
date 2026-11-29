@@ -1,5 +1,6 @@
 import { DIVISIONS, measureCapacity, ticks, type Entry, type NoteValue, type Score } from './model.ts'
 import { TUNINGS, midiFor, pitchFor, staffLine, type Tuning } from './tuning.ts'
+import { chordXml, normalizeChords, numberChordDirections } from './chords.ts'
 
 /**
  * Serialises the editor's model to MusicXML.
@@ -236,16 +237,40 @@ function tempoXml(tempo: number): string {
   )
 }
 
+/**
+ * The chord symbols written before each notation-staff event: every chord
+ * whose position falls inside that event, with <offset> for how far past the
+ * event's start it sits. Only the notation pass carries them -- written on
+ * the tab staff too, OSMD would print every symbol twice.
+ */
+function chordsBefore(full: Entry[], marks: { at: number; symbol: string }[]): string[] {
+  let start = 0
+  return full.map((entry) => {
+    const end = start + ticks(entry)
+    const here = marks
+      .filter((mark) => mark.at >= start && mark.at < end)
+      .map((mark) => '      ' + chordXml(mark.symbol, mark.at - start) + '\n')
+      .join('')
+    start = end
+    return here
+  })
+}
+
 export function toMusicXml(score: Score): string {
   const capacity = measureCapacity(score.time)
+  const chords = normalizeChords(score.chords, score.measures.length, score.time)
 
   const measures = score.measures
     .map((entries, index) => {
       const full = padded(entries, capacity)
       const tuplets = tupletPositions(full)
       const tuning = TUNINGS[score.tuning]
+      const harmony = chordsBefore(
+        full,
+        chords.filter((mark) => mark.measure === index),
+      )
       const notation = full
-        .map((e, i) => noteXml(e, 1, score.keyFifths, tuning, tuplets[i]))
+        .map((e, i) => harmony[i] + noteXml(e, 1, score.keyFifths, tuning, tuplets[i]))
         .join('')
       const tab = full.map((e, i) => noteXml(e, 2, score.keyFifths, tuning, tuplets[i])).join('')
       return (
@@ -259,7 +284,7 @@ export function toMusicXml(score: Score): string {
     })
     .join('')
 
-  return (
+  return numberChordDirections(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" ' +
     '"http://www.musicxml.org/dtds/partwise.dtd">\n' +

@@ -281,6 +281,46 @@ body {
   color: var(--ui-fg);
 }
 
+.tab-measure__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 4rem;
+}
+
+/* Chord symbols over the bar (#105): quiet until touched, like the measure
+   number, since most of the time they are read rather than typed. */
+.chord-field {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ui-fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.05rem 0.25rem;
+}
+
+.chord-field::placeholder {
+  color: var(--ui-muted);
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+.chord-field:hover,
+.chord-field:focus {
+  border-color: var(--ui-border);
+  outline: none;
+}
+
+.chord-field--invalid,
+.chord-field--invalid:focus {
+  border-color: #e06c75;
+}
+
 .tab-measure__grid {
   display: flex;
   gap: 0.15rem;

@@ -1,4 +1,4 @@
-import type { IOSMDOptions } from 'opensheetmusicdisplay'
+import { ChordSymbolEnum, type IOSMDOptions, type OpenSheetMusicDisplay } from 'opensheetmusicdisplay'
 
 /**
  * A4 portrait at 96 CSS dpi. OSMD lays out in resolution-independent units and
@@ -36,4 +36,15 @@ export const printOsmdOptions: IOSMDOptions = {
   drawComposer: true,
   drawCredits: false,
   drawPartNames: true,
+}
+
+/**
+ * Chord-symbol spellings that are not options, only engraving rules. OSMD
+ * builds a symbol's text from its own table keyed by `<kind>` and ignores the
+ * file's `text` attribute, so the table is what reaches the paper. Its one
+ * entry a bass chart would never write is "maj6" for a major sixth: C6 is how
+ * a chart spells it, and what the chord field takes (#105).
+ */
+export function applyChordLabels(osmd: OpenSheetMusicDisplay): void {
+  osmd.EngravingRules.ChordSymbolLabelTexts.setValue(ChordSymbolEnum.majorsixth, '6')
 }

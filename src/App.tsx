@@ -269,6 +269,7 @@ export default function App() {
               />
               <TabEditor
                 measures={editor.score.measures}
+                chords={editor.score.chords}
                 time={editor.score.time}
                 tuning={editor.score.tuning}
                 cursor={editor.cursor}
@@ -277,6 +278,7 @@ export default function App() {
                 onPlayFrom={(measure) =>
                   playback.playFrom(ticksAt(editor.score, { measure, index: 0 }))
                 }
+                onChords={editor.setMeasureChords}
                 onKeyDown={keyboard.handleKeyDown}
               />
             </div>

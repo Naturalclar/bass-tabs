@@ -20,6 +20,7 @@ import {
   type TimeSignature,
 } from './model.ts'
 import { TUNINGS, restring, transpose } from './tuning.ts'
+import { normalizeChords } from './chords.ts'
 
 /** Where the next entry goes: which measure, and how far into it. */
 export type Cursor = { measure: number; index: number }
@@ -185,7 +186,7 @@ export function appendRun(
     added++
   }
   return {
-    score: { ...score, measures },
+    score: { ...score, measures, chords: normalizeChords(score.chords, measures.length, score.time) },
     cursor: { measure: measures.length - 1, index: measures[measures.length - 1].length },
     added,
     dropped: entries.length - added,
@@ -235,6 +236,8 @@ export function withTime(score: Score, time: TimeSignature): Score {
   return {
     ...score,
     time,
+    // Chords past the end of the shorter bar go with the notes there.
+    chords: normalizeChords(score.chords, score.measures.length, time),
     measures: score.measures.map((entries) => {
       const kept: Entry[] = []
       for (const entry of entries) {
@@ -263,6 +266,7 @@ export function withMeasureCount(score: Score, cursor: Cursor, count: number): E
               ...score.measures,
               ...Array.from({ length: clamped - score.measures.length }, (): Entry[] => []),
             ],
+      chords: normalizeChords(score.chords, clamped, score.time),
     },
     cursor: { measure: Math.min(cursor.measure, clamped - 1), index: cursor.index },
   }
