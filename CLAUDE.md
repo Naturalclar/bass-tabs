@@ -223,6 +223,14 @@ turns into rests rather than stretching the previous chord over them. Decoding n
 *solo bass* recording (audioImport.ts), and either input in the other path gives plausible
 nonsense.
 
+A YouTube video reaches the same analysis through `tabAudio.ts` (#119): the embed plays, the
+person shares this tab with its audio, and `MediaRecorder` records the audio track until they stop
+(or the share ends, or `MAX_RECORDING_SECONDS`). The recording is a webm that `analyzeSongFile`
+decodes like any file. Do not add a server that downloads the audio from the URL: YouTube's
+terms forbid downloading outside YouTube's own features, which is why this path costs the song's
+real time. Tests stub `getDisplayMedia` with a synthetic song played into a
+`MediaStreamAudioDestinationNode`.
+
 `src/editor/storage.ts` owns the saved scores: one key per score plus an index naming them and
 remembering which was open. Per-score keys are what let an edit write only the score being edited —
 the app saves on every keystroke, and rewriting the whole library that often would get slower with

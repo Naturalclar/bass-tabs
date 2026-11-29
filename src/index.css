@@ -671,3 +671,12 @@ body {
   border-radius: 8px;
   background: #000;
 }
+
+/* 「曲から作る」の YouTube 埋め込み (#119)。サイドバーの幅いっぱいに 16:9 で。 */
+.song-draft__player {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 6px;
+  background: #000;
+}
