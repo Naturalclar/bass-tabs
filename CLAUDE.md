@@ -33,7 +33,7 @@ passing is not the same as CI passing — the build and the print checks are not
 
 The only tests are the Playwright specs in `tests/` — `print.spec.ts` for imported files, and
 one spec per editor area for scores written in the app (`editor-input`, `library`,
-`import-export`, `midi`, `ascii-tab`, `image-import`, `video-import`, `audio`, `playback`, `appearance`, sharing
+`import-export`, `midi`, `ascii-tab`, `chord-chart`, `image-import`, `video-import`, `audio`, `playback`, `appearance`, sharing
 `tests/helpers.ts`), plus `bundle.spec.ts` for what the first load is allowed to carry; there are no unit tests. `pnpm test:print` runs them all — it builds and
 serves the app itself, so it needs no running dev server.
 
@@ -267,6 +267,17 @@ line order is `<string>` order (top line is string 1); five lines make a five-st
 labels that spell any other tuning are refused. Technique marks (any character that is not a
 digit, dash, bar or space) refuse the whole tab rather than vanish -- a score missing its
 hammer-ons looks complete and is not.
+
+`src/editor/chordChart.ts` turns a typed chord chart into a draft bass line (#103, part of
+#102): `parseChord` reads a symbol to its root, bass note (the part after `/` in a slash chord)
+and fifth; `parseChart` splits `|`-separated bars, each chord taking an equal share of its bar;
+`rootEighths` fills each share with the bass note in eighths. It is the one way into the library
+that generates notes rather than reading them, but refusals follow the import contract: an
+unreadable symbol or a chord count that does not divide the bar into eighths is refused with a
+reason (mapped to its notice by `importChordChart` in `importFile.ts`), never rounded. Roots sit
+in one low octave (E1–D#2); `bassPosition` picks the string by least hand movement from the last
+fretted note, with open strings cheap but not free. The chord parsing and the position choice are
+exported separately because the patterns (#104) and audio chord estimation (#107) reuse them.
 
 MusicXML's two numbering schemes run in opposite directions and are the easiest thing to break:
 `<string>` counts from the highest-pitched string (G is 1), `<staff-tuning line>` counts from the
