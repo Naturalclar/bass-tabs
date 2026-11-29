@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   chordXml,
@@ -256,20 +257,52 @@ test('書き出した MusicXML を取り込むとコードも戻る', async ({ p
   await expect(page.getByLabel('4 小節目のコード')).toHaveValue('Bbmaj7/D')
 })
 
-test('コード入りの見本: 印字に出て、取り込むと拍の位置ごと戻る', async ({ page }) => {
+test('コード入りの見本はコードネームを印字する', async ({ page }) => {
   await openEditor(page)
-  // 見本は divisions 4 で書かれている。位置はこのアプリの 24 に換算して読む
-  await page.setInputFiles('.sidebar input[type="file"]', 'public/samples/bass-tab-chords.musicxml')
-  await expect(page.locator('.sidebar__notice')).toHaveText('1 曲を取り込みました')
-  await expect(page.getByLabel('1 小節目のコード')).toHaveValue('Em')
-  await expect(page.getByLabel('2 小節目のコード')).toHaveValue('D Am7')
-  await expect(page.getByLabel('4 小節目のコード')).toHaveValue('D/B Am7')
-  await expect(page.getByLabel('6 小節目のコード')).toHaveValue('Dadd9 Am7')
-
+  // 「ファイルを開く」(表示だけ) の経路。見本の staff-tuning は実音の
+  // オクターブで書かれていて、一覧への取り込みは別の理由で断られる。
+  await page.setInputFiles('input[type="file"]', 'public/samples/bass-tab-chords.musicxml')
+  await expect(page.getByRole('status').first()).toContainText('ページ (A4 縦)')
   const texts = await page.locator('svg.score-page text').allTextContents()
   expect(texts).toContain('Em')
   expect(texts).toContain('Am7')
   // <harmony> で書けない綴りは文字で、書いたとおりに出る
   expect(texts).toContain('Dadd9')
   expect(texts.some((text) => text.includes('/B'))).toBe(true)
+})
+
+/**
+ * ほかのソフトが書いた形: divisions 4、<harmony> の text 無し、<kind> が
+ * other のもの、8 分の格子から外れた位置のもの。
+ */
+function foreignMusicXml(): string {
+  const note = (fret: number) =>
+    `<note><pitch><step>E</step><octave>2</octave></pitch><duration>4</duration><voice>1</voice>` +
+    `<type>quarter</type><staff>2</staff><notations><technical><string>4</string><fret>${fret}</fret>` +
+    `</technical></notations></note>`
+  const harmony = (step: string, kind: string, offset = 0) =>
+    `<harmony><root><root-step>${step}</root-step></root><kind>${kind}</kind>` +
+    (offset ? `<offset>${offset}</offset>` : '') +
+    '</harmony>'
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Bass</part-name></score-part></part-list>
+<part id="P1">
+<measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+<staves>2</staves><clef number="2"><sign>TAB</sign><line>5</line></clef></attributes>
+${harmony('A', 'minor-seventh')}${note(0)}${note(0)}${harmony('D', 'dominant')}${note(5)}${note(5)}</measure>
+<measure number="2">${harmony('G', 'major', 1)}${note(3)}${note(3)}${harmony('C', 'other')}${note(3)}${note(3)}</measure>
+</part></score-partwise>`
+}
+
+test('ほかのソフトの MusicXML のコードも、置ける位置のものは読む', async ({ page }) => {
+  await openEditor(page)
+  const path = join(asciiFixtureDir(), 'foreign.musicxml')
+  writeFileSync(path, foreignMusicXml())
+  await page.setInputFiles('.sidebar input[type="file"]', path)
+  // 16 分ずれた G と、種類の読めない C は寄せずに外す
+  await expect(page.locator('.sidebar__notice')).toHaveText(
+    '1 曲を取り込みました（置けないコード 2 個は外しました）',
+  )
+  await expect(page.getByLabel('1 小節目のコード')).toHaveValue('Am7 D7')
+  await expect(page.getByLabel('2 小節目のコード')).toHaveValue('')
 })
