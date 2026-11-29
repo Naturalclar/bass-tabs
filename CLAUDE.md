@@ -271,7 +271,12 @@ hammer-ons looks complete and is not.
 `src/editor/chordChart.ts` turns a typed chord chart into a draft bass line (#103, part of
 #102): `parseChord` reads a symbol to its root, bass note (the part after `/` in a slash chord)
 and fifth; `parseChart` splits `|`-separated bars, each chord taking an equal share of its bar;
-`rootEighths` fills each share with the bass note in eighths. It is the one way into the library
+`bassLine` fills each share with a pattern (#104: root eighths, root quarters, root+fifth,
+octave, chromatic approach) -- `figure()` decides the pitches and lengths, every root position
+is chosen before any figure so an approach note can aim at the next chord's real pitch, and
+the figure's other notes go where the root's hand shape reaches them (`nearPosition`). A share
+is always 1, 2, 4 or 8 eighths because `parseChart` refuses anything else, which is why every
+figure length has a single-note spelling in `DURATION_OF_EIGHTHS`. It is the one way into the library
 that generates notes rather than reading them, but refusals follow the import contract: an
 unreadable symbol or a chord count that does not divide the bar into eighths is refused with a
 reason (mapped to its notice by `importChordChart` in `importFile.ts`), never rounded. Roots sit

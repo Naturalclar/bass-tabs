@@ -1,6 +1,6 @@
 import { fromBackup } from './backup.ts'
 import { fromAsciiTab } from './asciiTab.ts'
-import { fromChordChart } from './chordChart.ts'
+import { fromChordChart, PATTERN_LABELS, type Pattern } from './chordChart.ts'
 import { fromAudioFile } from './audioImport.ts'
 import { fromTabImage } from './imageImport.ts'
 import { fromMidi } from './midiImport.ts'
@@ -215,8 +215,8 @@ async function read(file: File): Promise<ImportOutcome> {
  * same contract as one: scores to add plus what to say, never throwing, with
  * each refusal mapped to its notice here next to the others.
  */
-export function importChordChart(text: string): ImportOutcome {
-  const result = fromChordChart(text, 'コード進行から')
+export function importChordChart(text: string, pattern: Pattern = 'root-8'): ImportOutcome {
+  const result = fromChordChart(text, 'コード進行から', pattern)
   if (!result.ok) {
     return {
       scores: [],
@@ -232,6 +232,6 @@ export function importChordChart(text: string): ImportOutcome {
   }
   return {
     scores: [result.score],
-    notice: `1 曲を作りました（コード ${result.chords} 個。ルート音を 8 分音符で刻んであるので、エディタで直してください）`,
+    notice: `1 曲を作りました（コード ${result.chords} 個。「${PATTERN_LABELS[pattern]}」の型で置いてあるので、エディタで直してください）`,
   }
 }

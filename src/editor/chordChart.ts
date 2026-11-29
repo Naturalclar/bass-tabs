@@ -17,8 +17,16 @@
  * 型の選択 (#104) や音声からの推定 (#107) でも使う前提で別に出している。
  */
 
-import { emptyScore, MAX_MEASURES, measureCapacity, type Entry, type Score, type TimeSignature } from './model.ts'
-import { TUNINGS, type Position, type Tuning, type TuningName } from './tuning.ts'
+import {
+  emptyScore,
+  MAX_MEASURES,
+  measureCapacity,
+  type Duration,
+  type Entry,
+  type Score,
+  type TimeSignature,
+} from './model.ts'
+import { MAX_FRET, midiFor, TUNINGS, type Position, type Tuning, type TuningName } from './tuning.ts'
 
 /** 音名 → ピッチクラス (C = 0)。 */
 const PITCH_CLASS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
@@ -189,25 +197,111 @@ export function bassPosition(tuning: Tuning, pitchClass: number, hand: number | 
 }
 
 /**
- * 進行をルート音の 8 分刻みにする。コードは小節を等分し、それぞれの長さを
- * ベース音で埋める。押さえる位置は直前の位置から動きの少ない所。
+ * ベースラインの型 (#104)。どれも型であって推定ではない: 型どおりに並ぶ
+ * ことは画面で見えて、直せる。
  */
-export function rootEighths(bars: Progression, time: TimeSignature, tuning: Tuning): Entry[][] {
+export const PATTERNS = ['root-8', 'root-4', 'root-fifth', 'octave', 'approach'] as const
+export type Pattern = (typeof PATTERNS)[number]
+
+export const PATTERN_LABELS: Record<Pattern, string> = {
+  'root-8': 'ルート 8 分',
+  'root-4': 'ルート 4 分',
+  'root-fifth': 'ルート＋5 度',
+  octave: 'オクターブ',
+  approach: 'ルート＋経過音',
+}
+
+/** 8 分いくつぶんの長さを 1 つの音価で書く。型が作る長さは 1・2・4・8 だけ (下記)。 */
+const DURATION_OF_EIGHTHS: Record<number, Duration> = {
+  1: { value: 8, dotted: false, triplet: false },
+  2: { value: 4, dotted: false, triplet: false },
+  4: { value: 2, dotted: false, triplet: false },
+  8: { value: 1, dotted: false, triplet: false },
+}
+
+/** 1 つのコードが受け持つ長さを、音高の列 (8 分いくつぶん) にした型の中身。 */
+type Figure = { midi: number; eighths: number }[]
+
+/**
+ * コード 1 つぶんの型。`share` はそのコードの長さ (8 分の数)。parseChart が
+ * 小節を 8 分で等分できる個数しか通さないので、4/4 では 1・2・4・8 のどれか。
+ * `next` は次のコードのベース音 (曲の最後なら null) で、経過音だけが見る。
+ */
+function figure(pattern: Pattern, chord: Chord, bass: number, share: number, next: number | null): Figure {
+  const eighths = (midi: number, count: number) => Array.from({ length: count }, () => ({ midi, eighths: 1 }))
+  // 5 度はコードのルートの 5 度を、ベース音より上の最も近い高さに置く。
+  // 分数コード C/E でも G を弾く -- ベース音 E の 5 度 (B) はコードの外の音。
+  const interval = (((chord.root + chord.fifth - bass) % 12) + 12) % 12
+  const fifth = bass + (interval || 12)
+  switch (pattern) {
+    case 'root-8':
+      return eighths(bass, share)
+    case 'root-4':
+      return share === 1 ? [{ midi: bass, eighths: 1 }] : Array.from({ length: share / 2 }, () => ({ midi: bass, eighths: 2 }))
+    case 'root-fifth':
+      return share === 1 ? [{ midi: bass, eighths: 1 }] : [{ midi: bass, eighths: share / 2 }, { midi: fifth, eighths: share / 2 }]
+    case 'octave':
+      return Array.from({ length: share }, (_, index) => ({ midi: index % 2 === 0 ? bass : bass + 12, eighths: 1 }))
+    case 'approach': {
+      // 最後の 8 分で次のベース音に半音で寄る: 上がるなら下から、下がるなら上から。
+      // 同じ音へ進むとき・曲の最後・8 分 1 つぶんしか無いときは寄らない。
+      if (next === null || next === bass || share === 1) return eighths(bass, share)
+      return [...eighths(bass, share - 1), { midi: next > bass ? next - 1 : next + 1, eighths: 1 }]
+    }
+  }
+}
+
+/**
+ * 型の中の音 (5 度・オクターブ・経過音) を、ルートを押さえた手の形のまま
+ * 届く位置に置く: ルートからのフレットの差と、弦の差 (半分の重み) が最小の
+ * 所。オクターブなら「2 弦上の 2 フレット上」、5 度なら「1 弦上の 2 フレット
+ * 上」という定番の形がここから出る。
+ */
+function nearPosition(tuning: Tuning, midi: number, from: Position): Position | null {
+  let best: { position: Position; cost: number } | null = null
+  for (const string of tuning) {
+    const fret = midi - string.midi
+    if (fret < 0 || fret > MAX_FRET) continue
+    const cost = Math.abs(fret - from.fret) + Math.abs(string.number - from.string) / 2
+    if (!best || cost < best.cost) best = { position: { string: string.number, fret }, cost }
+  }
+  return best?.position ?? null
+}
+
+/**
+ * 進行をベースラインにする。コードは小節を等分し、それぞれの長さを型で
+ * 埋める。ルートの位置は直前の位置から動きの少ない所 (`bassPosition`)、
+ * 型の中の音はそのルートの手の形から届く所。
+ */
+export function bassLine(
+  bars: Progression,
+  time: TimeSignature,
+  tuning: Tuning,
+  pattern: Pattern = 'root-8',
+): Entry[][] {
   const steps = measureCapacity(time) / STEP_TICKS
+  const flat = bars.flatMap((chords, bar) => chords.map((chord) => ({ chord, bar, share: steps / chords.length })))
+
+  // ルートの位置は先に全部決める: 経過音は次のコードの実際の高さを見る。
   let hand: number | null = null
-  return bars.map((chords) =>
-    chords.flatMap((chord) => {
-      const position = bassPosition(tuning, chord.bass, hand)
-      if (position.fret > 0) hand = position.fret
-      return Array.from({ length: steps / chords.length }, (): Entry => ({
-        kind: 'note',
-        notes: [position],
-        value: 8,
-        dotted: false,
-        triplet: false,
-      }))
-    }),
-  )
+  const roots = flat.map(({ chord }) => {
+    const position = bassPosition(tuning, chord.bass, hand)
+    if (position.fret > 0) hand = position.fret
+    return position
+  })
+
+  const measures: Entry[][] = bars.map(() => [])
+  flat.forEach(({ chord, bar, share }, index) => {
+    const root = roots[index]
+    const bass = midiFor(tuning, root.string, root.fret)
+    const nextRoot = roots[index + 1]
+    const next = nextRoot ? midiFor(tuning, nextRoot.string, nextRoot.fret) : null
+    for (const { midi, eighths } of figure(pattern, chord, bass, share, next)) {
+      const position = midi === bass ? root : (nearPosition(tuning, midi, root) ?? root)
+      measures[bar].push({ kind: 'note', notes: [position], ...DURATION_OF_EIGHTHS[eighths] })
+    }
+  })
+  return measures
 }
 
 export type ChordChartImport =
@@ -215,12 +309,17 @@ export type ChordChartImport =
   | Exclude<ChartParse, { ok: true }>
 
 /** コード譜から譜面を作る。拍子は 4/4、テンポは既定値。 */
-export function fromChordChart(text: string, title: string, tuningName: TuningName = 'four'): ChordChartImport {
+export function fromChordChart(
+  text: string,
+  title: string,
+  pattern: Pattern = 'root-8',
+  tuningName: TuningName = 'four',
+): ChordChartImport {
   const base = emptyScore()
   const time = base.time
   const parsed = parseChart(text, time)
   if (!parsed.ok) return parsed
-  const measures = rootEighths(parsed.bars, time, TUNINGS[tuningName])
+  const measures = bassLine(parsed.bars, time, TUNINGS[tuningName], pattern)
   return {
     ok: true,
     score: { ...base, title, tuning: tuningName, measures },
