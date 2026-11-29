@@ -26,6 +26,11 @@ const SAMPLES = [
   // is exactly the kind of change that moves page breaks (#74) -- measured,
   // it still lands on two.
   { file: 'bass-tab-5string.musicxml', pages: 2 },
+  // Same score with chord symbols over the notation staff (#105), the way
+  // the editor writes them: <harmony> per chord change, plus the plain-text
+  // fallback for a spelling <harmony> cannot hold. Symbols add height above
+  // every system, which is what could move a page break.
+  { file: 'bass-tab-chords.musicxml', pages: 2 },
 ]
 
 

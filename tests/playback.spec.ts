@@ -131,7 +131,7 @@ test.describe('再生のスケジュール', () => {
   const scoreOf = (
     measures: Entry[][],
     time: TimeSignature = { beats: 4, beatType: 4 },
-  ): Score => ({ title: '', keyFifths: 0, time, tempo: 160, tuning: 'four', measures })
+  ): Score => ({ title: '', keyFifths: 0, time, tempo: 160, tuning: 'four', measures, chords: [] })
 
   test('columnAt と ticksAt は互いの逆で、書きかけの小節の尻は null', () => {
     const score = scoreOf([[note(0), note(2)], [note(5)]])

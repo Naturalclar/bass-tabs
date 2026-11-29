@@ -1,4 +1,7 @@
+import { isChordDirection, normalizeChords, symbolOfHarmony } from './chords.ts'
 import {
+  CHORD_STEP,
+  DIVISIONS,
   MAX_MEASURES,
   MAX_TEMPO,
   MIN_TEMPO,
@@ -6,6 +9,8 @@ import {
   emptyScore,
   measureRemaining,
   sortedFingerings,
+  measureCapacity,
+  type ChordMark,
   type Entry,
   type NoteValue,
   type Score,
@@ -37,7 +42,8 @@ const VALUE_BY_TYPE: Record<string, NoteValue> = {
 const BEAT_TYPES = [1, 2, 4, 8, 16]
 
 export type MusicXmlImport =
-  | { ok: true; score: Score }
+  /** `skippedChords`: chord symbols left out because they could not be held (#105). */
+  | { ok: true; score: Score; skippedChords: number }
   | { ok: false; reason: 'unreadable' | 'no-tab' | 'unsupported' | 'too-long' | 'overfull' }
 
 type Fingering = { string: number; fret: number }
@@ -119,6 +125,43 @@ function tuningOf(part: Element): TuningName | null {
   return null
 }
 
+/** A chord symbol as found, before the time signature is known. */
+type FoundChord = { measure: number; at: number; symbol: string | null }
+
+/**
+ * Chord symbols in one measure: `<harmony>`, and the plain-text chords this
+ * app writes for spellings `<harmony>` cannot hold (marked by their id; see
+ * chords.ts). Positions come from walking the measure's time the way MusicXML
+ * defines it -- notes advance, <backup> rewinds, <forward> skips, a <chord/>
+ * note shares the previous one's start -- and are converted to this app's
+ * divisions. A symbol that cannot be read is kept as null so it is counted
+ * as skipped rather than vanishing.
+ */
+function chordsIn(measure: Element, index: number, divisions: number): FoundChord[] {
+  const found: FoundChord[] = []
+  let position = 0
+  for (const element of measure.children) {
+    const duration = Number(text(element, ':scope > duration')) || 0
+    if (element.tagName === 'note') {
+      if (element.querySelector('chord, grace')) continue
+      position += duration
+    } else if (element.tagName === 'backup') {
+      position -= duration
+    } else if (element.tagName === 'forward') {
+      position += duration
+    } else if (element.tagName === 'harmony' || (element.tagName === 'direction' && isChordDirection(element))) {
+      const offset = Number(text(element, ':scope > offset')) || 0
+      const at = ((position + offset) * DIVISIONS) / divisions
+      const symbol =
+        element.tagName === 'harmony'
+          ? symbolOfHarmony(element)
+          : (element.querySelector('words')?.textContent?.trim() ?? null)
+      found.push({ measure: index, at, symbol })
+    }
+  }
+  return found
+}
+
 function entryOf(note: Element, tuning: TuningName): Entry | 'unsupported' | null {
   const value = VALUE_BY_TYPE[text(note, 'type') ?? '']
   if (!value || !(NOTE_VALUES as readonly number[]).includes(value)) return null
@@ -160,7 +203,12 @@ export function fromMusicXml(xml: string): MusicXmlImport {
   const fifths = integer(part, 'key fifths')
 
   const measures: Entry[][] = []
+  const found: FoundChord[] = []
+  let divisions = DIVISIONS
   for (const measure of part.querySelectorAll('measure')) {
+    const declared = integer(measure, 'attributes divisions')
+    if (declared && declared > 0) divisions = declared
+    found.push(...chordsIn(measure, measures.length, divisions))
     const entries: Entry[] = []
     for (const note of measure.querySelectorAll('note')) {
       // Every event is written on both staves; reading one keeps each once.
@@ -218,8 +266,22 @@ export function fromMusicXml(xml: string): MusicXmlImport {
     Number.isInteger(value) && value >= MIN_TEMPO && value <= MAX_TEMPO ? value : null
   const tempo = tempoOf(sound) ?? tempoOf(metronome) ?? base.tempo
 
+  // Chords are kept where they can be held exactly and skipped otherwise --
+  // not rounded to the nearest eighth, which would print a change on a beat
+  // the file never put it on. Unlike a tie, a chord the model cannot hold
+  // does not make the notes wrong, so the file is still taken, and the count
+  // goes into the notice.
+  const capacity = measureCapacity(time)
+  const held: ChordMark[] = []
+  for (const chord of found) {
+    const onGrid = Number.isInteger(chord.at) && chord.at % CHORD_STEP === 0 && chord.at >= 0 && chord.at < capacity
+    if (chord.symbol !== null && onGrid) held.push({ measure: chord.measure, at: chord.at, symbol: chord.symbol })
+  }
+  const chords = normalizeChords(held, measures.length, time)
+
   return {
     ok: true,
+    skippedChords: found.length - held.length,
     score: {
       title: text(document, 'work-title') ?? base.title,
       keyFifths: fifths ?? base.keyFifths,
@@ -227,6 +289,7 @@ export function fromMusicXml(xml: string): MusicXmlImport {
       tempo,
       tuning,
       measures,
+      chords,
     },
   }
 }

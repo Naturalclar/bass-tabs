@@ -38,6 +38,7 @@ export async function fromAudioFile(file: File, title: string): Promise<AudioImp
     keyFifths: 0,
     tempo: emptyScore().tempo,
     tuning: emptyScore().tuning,
+    chords: [],
   }
 
   // リズム: 格子に乗り、モデルに書ける長さになったときだけ (#75 の流儀)。

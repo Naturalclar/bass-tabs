@@ -21,6 +21,7 @@ import {
   emptyScore,
   MAX_MEASURES,
   measureCapacity,
+  type ChordMark,
   type Duration,
   type Entry,
   type Score,
@@ -309,6 +310,17 @@ export type ChordChartImport =
   | Exclude<ChartParse, { ok: true }>
 
 /** コード譜から譜面を作る。拍子は 4/4、テンポは既定値。 */
+/**
+ * 入力したコード進行を、譜面に残すコード記号にする (#105)。小節の中の
+ * コードは小節を等分した位置に付く -- 音を刻んだのと同じ割り方。
+ */
+function chordMarks(bars: Progression, time: TimeSignature): ChordMark[] {
+  const capacity = measureCapacity(time)
+  return bars.flatMap((bar, measure) =>
+    bar.map((chord, index) => ({ measure, at: (capacity / bar.length) * index, symbol: chord.symbol })),
+  )
+}
+
 export function fromChordChart(
   text: string,
   title: string,
@@ -322,7 +334,7 @@ export function fromChordChart(
   const measures = bassLine(parsed.bars, time, TUNINGS[tuningName], pattern)
   return {
     ok: true,
-    score: { ...base, title, tuning: tuningName, measures },
+    score: { ...base, title, tuning: tuningName, measures, chords: chordMarks(parsed.bars, time) },
     chords: parsed.bars.reduce((sum, bar) => sum + bar.length, 0),
   }
 }
