@@ -609,6 +609,7 @@ body {
   .toolbar,
   .editor-panel,
   .tab-editor,
+  .pattern-rebuild,
   .sidebar,
   .sheet__placeholder {
     display: none !important;

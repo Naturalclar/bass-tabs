@@ -35,6 +35,10 @@ export function PatternRebuild({ measure, hasChords, onRebuild }: Props) {
     )
   }
 
+  // Nothing to rebuild from: the row would only be a disabled control
+  // taking a line above the tab editor.
+  if (!hasChords) return null
+
   return (
     <div className="pattern-rebuild">
       <label className="editor-field" htmlFor={patternId}>
@@ -52,10 +56,10 @@ export function PatternRebuild({ measure, hasChords, onRebuild }: Props) {
           </option>
         ))}
       </select>
-      <button type="button" className="chip" disabled={!hasChords} onClick={() => rebuild('measure')}>
+      <button type="button" className="chip" onClick={() => rebuild('measure')}>
         {measure} 小節目
       </button>
-      <button type="button" className="chip" disabled={!hasChords} onClick={() => rebuild('all')}>
+      <button type="button" className="chip" onClick={() => rebuild('all')}>
         全部
       </button>
       {message && (
