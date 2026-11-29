@@ -207,6 +207,11 @@ body {
   cursor: pointer;
 }
 
+.chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .chip--on {
   background: var(--ui-fg);
   color: var(--ui-bg);
@@ -452,6 +457,42 @@ body {
   margin-top: 0.6rem;
   padding-top: 0.6rem;
   border-top: 1px solid var(--ui-divider);
+}
+
+.chord-chart {
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.chord-chart__summary {
+  cursor: pointer;
+  color: var(--ui-fg);
+}
+
+.chord-chart__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  margin-top: 0.4rem;
+}
+
+.chord-chart__label {
+  font-size: 0.72rem;
+  color: var(--ui-muted);
+}
+
+.chord-chart__text {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: var(--ui-control-bg);
+  color: var(--ui-fg);
+  resize: vertical;
 }
 
 .sidebar__notice {

@@ -10,7 +10,7 @@ import { useEditor } from './editor/useEditor.ts'
 import { useEditorKeyboard } from './editor/useEditorKeyboard.ts'
 import { toBackup } from './editor/backup.ts'
 import { isAsciiTab } from './editor/asciiTab.ts'
-import { importFile, isAudioFile, isTabImage } from './editor/importFile.ts'
+import { importChordChart, importFile, isAudioFile, isTabImage } from './editor/importFile.ts'
 import { toMidiFile } from './editor/midiFile.ts'
 import { useMidiInput } from './editor/useMidiInput.ts'
 import { usePlayback } from './editor/usePlayback.ts'
@@ -124,6 +124,15 @@ export default function App() {
     [editor],
   )
 
+  const handleChordChart = useCallback(
+    (text: string) => {
+      const outcome = importChordChart(text)
+      if (outcome.scores.length > 0) editor.importScores(outcome.scores)
+      setImportNotice(outcome.notice)
+    },
+    [editor],
+  )
+
   useEffect(() => {
     // Pasting an ASCII tab anywhere in the editor imports it as a new score,
     // through the same path as a .txt file so the two cannot drift. Text
@@ -209,6 +218,7 @@ export default function App() {
             // importFile never rejects -- whatever goes wrong becomes the
             // notice -- so there is no failure path to leave unshown here.
             onImportFile={(file) => void handleImportFile(file)}
+            onChordChart={handleChordChart}
             notice={importNotice}
           />
           {mode === 'video' ? (

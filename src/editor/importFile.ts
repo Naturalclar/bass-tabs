@@ -1,5 +1,6 @@
 import { fromBackup } from './backup.ts'
 import { fromAsciiTab } from './asciiTab.ts'
+import { fromChordChart } from './chordChart.ts'
 import { fromAudioFile } from './audioImport.ts'
 import { fromTabImage } from './imageImport.ts'
 import { fromMidi } from './midiImport.ts'
@@ -207,4 +208,30 @@ async function read(file: File): Promise<ImportOutcome> {
     }
   }
   return { scores: [result.score], notice: '1 曲を取り込みました' }
+}
+
+/**
+ * Text typed or pasted into 「コード進行から作る」 (#103). Not a file, but the
+ * same contract as one: scores to add plus what to say, never throwing, with
+ * each refusal mapped to its notice here next to the others.
+ */
+export function importChordChart(text: string): ImportOutcome {
+  const result = fromChordChart(text, 'コード進行から')
+  if (!result.ok) {
+    return {
+      scores: [],
+      notice:
+        result.reason === 'unknown-chord'
+          ? `「${result.symbol}」をコードとして読めませんでした`
+          : result.reason === 'uneven'
+            ? `${result.bar} 小節目のコード ${result.count} 個では小節を 8 分音符で等分できません（1・2・4・8 個にしてください）`
+            : result.reason === 'too-long'
+              ? `小節が多すぎて作れません（上限 ${MAX_MEASURES} 小節）`
+              : 'コードがありません',
+    }
+  }
+  return {
+    scores: [result.score],
+    notice: `1 曲を作りました（コード ${result.chords} 個。ルート音を 8 分音符で刻んであるので、エディタで直してください）`,
+  }
 }
