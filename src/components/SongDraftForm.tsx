@@ -182,7 +182,7 @@ export function SongDraftForm({ onCreate }: Props) {
               </>
             )}
             <label className="chord-chart__label" htmlFor={textId}>
-              コード進行（テンポなどを変えると読み直します）
+              コード進行
             </label>
             <textarea
               id={textId}
@@ -191,6 +191,7 @@ export function SongDraftForm({ onCreate }: Props) {
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
+            <p className="song-draft__hint">違うコードは打ち直してから作れます。上の設定を変えると読み直します</p>
             {unread > 0 && (
               <p className="song-draft__hint">コードが読めなかった拍は N.C.（休符）にしてあります</p>
             )}

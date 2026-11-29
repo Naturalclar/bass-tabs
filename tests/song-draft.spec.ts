@@ -189,9 +189,9 @@ test('曲を選んで、推定を確かめて直し、下書きを作る', async
   })
   const form = page.locator('.song-draft__confirm')
   await expect(form.getByRole('status')).toContainText('「テスト曲」: 全 12 小節', { timeout: 30_000 })
-  const tempo = form.getByLabel('テンポ')
+  const tempo = form.getByLabel('テンポ', { exact: true })
   await expect(tempo.locator('option:checked')).toHaveText('120 BPM（推定）')
-  const chart = form.getByLabel('コード進行')
+  const chart = form.getByLabel('コード進行', { exact: true })
   await expect(chart).toHaveValue('| C | Am | F | G |\n| C | Am | F | G |\n| C | Am | F | G |')
 
   // テンポを変えると読み直す。戻せば元どおり
