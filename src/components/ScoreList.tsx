@@ -1,6 +1,7 @@
 import { useId, type ChangeEvent } from 'react'
 import type { ScoreId, StoredScore } from '../editor/storage.ts'
 import { ChordChartForm } from './ChordChartForm'
+import type { Pattern } from '../editor/chordChart.ts'
 
 type Props = {
   scores: StoredScore[]
@@ -10,7 +11,7 @@ type Props = {
   onDelete: (id: ScoreId) => void
   onExportAll: () => void
   onImportFile: (file: File) => void
-  onChordChart: (text: string) => void
+  onChordChart: (text: string, pattern: Pattern) => void
   /** What the last import did, so a refused file is never silent. */
   notice: string | null
 }

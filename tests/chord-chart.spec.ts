@@ -1,7 +1,14 @@
 import { test, expect } from '@playwright/test'
-import { bassPosition, fromChordChart, parseChart, parseChord } from '../src/editor/chordChart.ts'
+import {
+  bassPosition,
+  fromChordChart,
+  parseChart,
+  parseChord,
+  PATTERNS,
+  type Pattern,
+} from '../src/editor/chordChart.ts'
 import { importChordChart } from '../src/editor/importFile.ts'
-import { type Entry } from '../src/editor/model.ts'
+import { measureFilled, type Entry } from '../src/editor/model.ts'
 import { isScore } from '../src/editor/storage.ts'
 import { FIVE_STRING, FOUR_STRING, midiFor } from '../src/editor/tuning.ts'
 import { openEditor } from './helpers.ts'
@@ -123,7 +130,7 @@ test.describe('ルート音の 8 分刻み', () => {
   })
 
   test('5 弦の譜面にも作れる', () => {
-    const result = fromChordChart('| F |', 'x', 'five')
+    const result = fromChordChart('| F |', 'x', 'root-8', 'five')
     expect(result.ok && result.score.tuning).toBe('five')
     expect(result.ok && isScore(result.score)).toBe(true)
   })
@@ -133,6 +140,64 @@ test.describe('ルート音の 8 分刻み', () => {
     expect(importChordChart('| C | Hm |').notice).toContain('「Hm」をコードとして読めませんでした')
     expect(importChordChart('| C D E |').notice).toContain('1 小節目のコード 3 個')
     expect(importChordChart('| C D E |').scores).toHaveLength(0)
+  })
+})
+
+test.describe('ベースラインの型 (#104)', () => {
+  /** 「弦:フレット/音価」を小節ごとに。付点は `.`。 */
+  const written = (text: string, pattern: Pattern) => {
+    const result = fromChordChart(text, 'x', pattern)
+    if (!result.ok) throw new Error(result.reason)
+    expect(isScore(result.score)).toBe(true)
+    return result.score.measures.map((measure) =>
+      measure
+        .map((entry) =>
+          entry.kind === 'note'
+            ? `${entry.notes[0].string}:${entry.notes[0].fret}/${entry.value}${entry.dotted ? '.' : ''}`
+            : 'rest',
+        )
+        .join(' '),
+    )
+  }
+
+  test('ルート 4 分', () => {
+    expect(written('| C | F G |', 'root-4')).toEqual(['3:3/4 3:3/4 3:3/4 3:3/4', '4:1/4 4:1/4 4:3/4 4:3/4'])
+  })
+
+  test('ルート＋5 度: 長さの半分ずつ、5 度はルートの 1 弦上', () => {
+    expect(written('| C | F G | Bdim |', 'root-fifth')).toEqual([
+      '3:3/2 2:5/2', // C → G
+      '4:1/4 3:3/4 4:3/4 3:5/4', // F → C、G → D
+      '3:2/2 2:3/2', // B → F（減 5 度）
+    ])
+  })
+
+  test('分数コードの 5 度はコードのルートの 5 度を、ベース音の上に置く', () => {
+    // C/E: E のあとは B ではなく G
+    expect(written('| C/E |', 'root-fifth')).toEqual(['4:0/2 4:3/2'])
+  })
+
+  test('オクターブ: 2 弦上の 2 フレット上と交互', () => {
+    expect(written('| C |', 'octave')).toEqual(['3:3/8 1:5/8 3:3/8 1:5/8 3:3/8 1:5/8 3:3/8 1:5/8'])
+  })
+
+  test('経過音: 最後の 8 分で次のベース音に半音で寄る', () => {
+    expect(written('| C | Am | Am | E |', 'approach')).toEqual([
+      '3:3/8 3:3/8 3:3/8 3:3/8 3:3/8 3:3/8 3:3/8 3:1/8', // C から A へ下がる: 上の A#
+      '3:0/8 3:0/8 3:0/8 3:0/8 3:0/8 3:0/8 3:0/8 3:0/8', // 同じ音へは寄らない
+      '3:0/8 3:0/8 3:0/8 3:0/8 3:0/8 3:0/8 3:0/8 4:1/8', // A から E へ下がる: 上の F
+      '4:0/8 4:0/8 4:0/8 4:0/8 4:0/8 4:0/8 4:0/8 4:0/8', // 曲の最後は寄らない
+    ])
+  })
+
+  test('どの型でも、どの区切り方でも小節がちょうど埋まる', () => {
+    for (const pattern of PATTERNS) {
+      const result = fromChordChart('| C | F G | Am Em F G | C D E F G A B C |', 'x', pattern)
+      expect(result.ok && result.score.measures.length).toBe(4)
+      expect(result.ok && isScore(result.score)).toBe(true)
+      if (!result.ok) continue
+      for (const measure of result.score.measures) expect(measureFilled(measure)).toBe(96)
+    }
   })
 })
 
@@ -153,4 +218,14 @@ test('サイドバーのコード進行から譜面を作って、そのまま�
   await expect(page.locator('.tab-cell--note')).toHaveText([...Array(16).fill('0')])
   // 取り込んだ譜面と同じ経路で組版される
   await expect(page.getByRole('status').first()).toContainText('ページ (A4 縦)')
+})
+
+test('型を選んで作れる', async ({ page }) => {
+  await openEditor(page)
+  await page.getByText('コード進行から作る').click()
+  await page.getByLabel('コード進行').fill('| C |')
+  await page.getByLabel('型').selectOption({ label: 'ルート＋5 度' })
+  await page.getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page.locator('.sidebar__notice')).toContainText('「ルート＋5 度」の型')
+  await expect(page.locator('.tab-cell--note')).toHaveText(['3', '5'])
 })

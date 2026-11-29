@@ -482,6 +482,15 @@ body {
   color: var(--ui-muted);
 }
 
+.chord-chart__pattern {
+  font: inherit;
+  padding: 0.2rem 0.3rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 4px;
+  background: var(--ui-control-bg);
+  color: var(--ui-fg);
+}
+
 .chord-chart__text {
   box-sizing: border-box;
   width: 100%;

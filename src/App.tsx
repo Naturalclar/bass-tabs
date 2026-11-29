@@ -15,6 +15,7 @@ import { toMidiFile } from './editor/midiFile.ts'
 import { useMidiInput } from './editor/useMidiInput.ts'
 import { usePlayback } from './editor/usePlayback.ts'
 import { ticksAt } from './editor/playback.ts'
+import type { Pattern } from './editor/chordChart.ts'
 
 export type Mode = 'open' | 'edit' | 'video'
 
@@ -125,8 +126,8 @@ export default function App() {
   )
 
   const handleChordChart = useCallback(
-    (text: string) => {
-      const outcome = importChordChart(text)
+    (text: string, pattern: Pattern) => {
+      const outcome = importChordChart(text, pattern)
       if (outcome.scores.length > 0) editor.importScores(outcome.scores)
       setImportNotice(outcome.notice)
     },
