@@ -176,7 +176,7 @@ export function SongDraftForm({ onCreate }: Props) {
           />
         </label>
         <label className="chord-chart__label" htmlFor={linkId}>
-          YouTube のリンク
+          曲の YouTube リンク
         </label>
         <input
           id={linkId}
