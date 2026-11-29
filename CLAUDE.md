@@ -33,7 +33,7 @@ passing is not the same as CI passing — the build and the print checks are not
 
 The only tests are the Playwright specs in `tests/` — `print.spec.ts` for imported files, and
 one spec per editor area for scores written in the app (`editor-input`, `library`,
-`import-export`, `midi`, `ascii-tab`, `chord-chart`, `image-import`, `video-import`, `audio`, `playback`, `appearance`, sharing
+`import-export`, `midi`, `ascii-tab`, `chord-chart`, `image-import`, `video-import`, `audio`, `beats`, `playback`, `appearance`, sharing
 `tests/helpers.ts`), plus `bundle.spec.ts` for what the first load is allowed to carry; there are no unit tests. `pnpm test:print` runs them all — it builds and
 serves the app itself, so it needs no running dev server.
 
@@ -182,6 +182,21 @@ octave error that would cause is pinned by a dedicated test. An onset whose pitc
 read (or falls outside the tuning) becomes a rest and is counted, same as unreadable OCR
 glyphs. `decodeMonoSamples` lives here and VideoImport shares it -- a webm's audio track and
 an mp3 are the same thing to `decodeAudioData`.
+
+`src/editor/beats.ts` finds the beat in a *mixed song* (#106, the time axis for #107's chord
+estimation). `estimateGrid` cannot: it demands every onset sit on one grid, which a band never
+does. Here the onset envelope is log-magnitude spectral flux (an in-file radix-2 `fft`, no
+dependency), the tempo is the autocorrelation peak scored as a comb -- the candidate period
+plus its half, double and quadruple, times a log-normal prior around 120 BPM -- and the beats
+are Ellis's (2007) dynamic-programming tracker. The comb is what stops a non-beat period
+(three eighths, a syncopated dotted figure) from winning just because it sits near 120; the
+envelope is lightly smoothed first because a period of 34.45 frames otherwise splits its peak
+over two lags and loses. Octave ambiguity remains at the edges (a busy 70 BPM can read as 140,
+170 as 85) and is left to the person to correct in #108's confirmation step rather than
+guessed harder. The downbeat is the 4-beat phase with the most low-band (kick and bass) flux;
+`downbeatConfident` is false when that phase does not clearly win, and `downbeatPhase` takes
+any per-beat strength so #107's chord changes can be added in. As in audio.ts, the tempo found
+here is a proposal, never written to `Score.tempo` without the person confirming it.
 
 `src/editor/storage.ts` owns the saved scores: one key per score plus an index naming them and
 remembering which was open. Per-score keys are what let an edit write only the score being edited —
