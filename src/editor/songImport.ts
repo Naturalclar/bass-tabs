@@ -25,7 +25,8 @@ function inWorker(samples: Float32Array, sampleRate: number): Promise<SongAnalys
   })
 }
 
-export async function analyzeSongFile(file: File): Promise<SongFileAnalysis> {
+/** 音声ファイルでも、タブから録った音 (#119) でも: どちらもデコードできるバイト列。 */
+export async function analyzeSongFile(file: Blob): Promise<SongFileAnalysis> {
   const audio = await decodeMonoSamples(await file.arrayBuffer())
   if (!audio) return { ok: false, reason: 'undecodable' }
   return inWorker(audio.samples, audio.sampleRate)

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import {
   analyzeSong,
   barChart,
@@ -221,4 +221,85 @@ test('読めない音声ファイルは理由を出して断る', async ({ page 
   })
   await expect(page.locator('.song-draft').getByRole('status')).toHaveText('この音声ファイルは読めませんでした')
   await expect(page.locator('.score-row')).toHaveCount(1)
+})
+
+/**
+ * YouTube から (#119)。headless では getDisplayMedia が使えないので、動画モードの
+ * テストと同じく差し替える: 偽の共有は、合成した曲を AudioContext で鳴らした
+ * 音声トラック（とキャンバスの映像）を返す。録音・デコード・解析・確認画面は
+ * 本物の道で、共有の許可ダイアログだけがテストの外。埋め込みは空のページにする。
+ */
+async function stubTabShare(page: Page, withAudio: boolean) {
+  await page.route('https://www.youtube-nocookie.com/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>player</title>' }),
+  )
+  await page.route('**/fake-song.wav', (route) =>
+    route.fulfill({ contentType: 'audio/wav', body: wavBytes(song(PROGRESSION.slice(0, 8))) }),
+  )
+  await page.addInitScript((audio) => {
+    const state = window as unknown as { songDone: boolean }
+    state.songDone = false
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 16
+      canvas.height = 16
+      ;(canvas.getContext('2d') as CanvasRenderingContext2D).fillRect(0, 0, 16, 16)
+      const video = canvas.captureStream(5)
+      if (!audio) return video
+      const context = new AudioContext()
+      await context.resume()
+      const buffer = await context.decodeAudioData(await (await fetch('fake-song.wav')).arrayBuffer())
+      const destination = context.createMediaStreamDestination()
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(destination)
+      source.addEventListener('ended', () => {
+        state.songDone = true
+      })
+      // 録音が始まってから鳴らす: 曲の頭が欠けないように。
+      source.start(context.currentTime + 0.5)
+      return new MediaStream([...video.getVideoTracks(), ...destination.stream.getAudioTracks()])
+    }
+  }, withAudio)
+}
+
+test('YouTube のリンクから、タブの音を録って下書きを作る', async ({ page }) => {
+  test.setTimeout(120_000)
+  await stubTabShare(page, true)
+  await openEditor(page)
+  await page.getByText('曲から作る').click()
+  const panel = page.locator('.song-draft')
+  const link = panel.getByLabel('YouTube のリンク')
+  await link.fill('YouTube じゃない')
+  await expect(panel).toContainText('YouTube のリンクとして読めません')
+  await link.fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  await expect(panel.locator('iframe.song-draft__player')).toHaveAttribute(
+    'src',
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+  )
+
+  await panel.getByRole('button', { name: 'このタブの音を録る' }).click()
+  await expect(panel.getByRole('status')).toContainText('録音中')
+  await expect(panel.locator('input[type="file"]')).toBeDisabled()
+  await page.waitForFunction(() => (window as unknown as { songDone: boolean }).songDone, null, { timeout: 60_000 })
+  await panel.getByRole('button', { name: '止めて解析する' }).click()
+
+  const form = page.locator('.song-draft__confirm')
+  await expect(form.getByRole('status')).toContainText('「YouTube の曲」: 全 8 小節', { timeout: 30_000 })
+  await expect(form.getByLabel('テンポ', { exact: true }).locator('option:checked')).toHaveText('120 BPM（推定）')
+  await expect(form.getByLabel('コード進行', { exact: true })).toHaveValue('| C | Am | F | G |\n| C | Am | F | G |')
+  await form.getByRole('button', { name: '作る', exact: true }).click()
+  await expect(page.locator('.sidebar__notice')).toContainText('1 曲を作りました')
+  await expect(page.getByLabel('曲名')).toHaveValue('YouTube の曲')
+})
+
+test('共有に音が入っていなければ、音声の共有をオンにするよう出して止める', async ({ page }) => {
+  await stubTabShare(page, false)
+  await openEditor(page)
+  await page.getByText('曲から作る').click()
+  const panel = page.locator('.song-draft')
+  await panel.getByLabel('YouTube のリンク').fill('https://youtu.be/dQw4w9WgXcQ')
+  await panel.getByRole('button', { name: 'このタブの音を録る' }).click()
+  await expect(panel.getByRole('status')).toContainText('「タブの音声も共有」をオンにして')
+  await expect(panel.getByRole('button', { name: 'このタブの音を録る' })).toBeEnabled()
 })

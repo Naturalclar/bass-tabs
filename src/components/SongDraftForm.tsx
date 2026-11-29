@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { PATTERN_LABELS, PATTERNS, type Pattern } from '../editor/chordChart.ts'
 import { MAX_MEASURES } from '../editor/model.ts'
 import {
@@ -10,6 +10,8 @@ import {
   type TempoChoice,
 } from '../editor/songDraft.ts'
 import type { SongFileAnalysis } from '../editor/songImport.ts'
+import { startTabRecording, type TabRecording, type TabRecordingStart } from '../editor/tabAudio.ts'
+import { videoIdOf } from '../editor/videoLink.ts'
 
 export type SongDraft = { text: string; pattern: Pattern; title: string; tempo: number }
 
@@ -22,6 +24,7 @@ type Analysed = Extract<SongAnalysis, { ok: true }>
 
 type State =
   | { phase: 'idle' }
+  | { phase: 'recording' }
   | { phase: 'working'; file: string }
   | { phase: 'failed'; message: string }
   | { phase: 'ready'; title: string; analysis: Analysed }
@@ -31,6 +34,12 @@ const FAILURE: Record<Exclude<SongFileAnalysis, { ok: true }>['reason'], string>
   'too-short': '短すぎて拍が取れません（6 秒以上の曲にしてください）',
   silent: '音が入っていません',
   'no-pulse': '拍がはっきりしないので、コードを拍に割り当てられませんでした',
+}
+
+const RECORDING_FAILURE: Record<Extract<TabRecordingStart, { ok: false }>['reason'], string> = {
+  unsupported: 'このブラウザではタブの音を録れません（デスクトップ版の Chrome か Edge を使ってください）',
+  denied: 'タブの共有が始まりませんでした',
+  'no-audio': '共有に音が入っていません。共有の画面で「タブの音声も共有」をオンにして、もう一度録ってください',
 }
 
 const TEMPO_LABEL: Record<TempoChoice, string> = { half: '半分', found: '推定', double: '倍' }
@@ -45,6 +54,11 @@ const TEMPO_LABEL: Record<TempoChoice, string> = { half: '半分', found: '推�
  * double readings), where bar 1 starts and every chord are on screen, and the
  * chart is the same editable text 「コード進行から作る」 takes, so a wrong
  * chord is fixed by typing before the score exists.
+ *
+ * A YouTube video is the other source (#119): it plays in an embed and the
+ * person shares this tab *with its audio*, which is recorded until they stop
+ * and then analysed exactly like a file. Nothing is downloaded from YouTube
+ * and the recording never leaves the page (see tabAudio.ts for why).
  */
 export function SongDraftForm({ onCreate }: Props) {
   const fileId = useId()
@@ -53,12 +67,28 @@ export function SongDraftForm({ onCreate }: Props) {
   const startId = useId()
   const textId = useId()
   const patternId = useId()
+  const linkId = useId()
   const [state, setState] = useState<State>({ phase: 'idle' })
   const [tempo, setTempo] = useState<TempoChoice>('found')
   const [shift, setShift] = useState(0)
   const [start, setStart] = useState(0)
   const [text, setText] = useState('')
   const [pattern, setPattern] = useState<Pattern>('root-8')
+  const [link, setLink] = useState('')
+  const [elapsed, setElapsed] = useState(0)
+  const recording = useRef<TabRecording | null>(null)
+  const alive = useRef(true)
+  const videoId = videoIdOf(link)
+
+  // Closing the sidebar or leaving the editor ends the share: nobody expects
+  // a page they moved away from to keep listening to their tab.
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      recording.current?.stop()
+    }
+  }, [])
 
   /** Rewrites the chart from the analysis; a hand edit is replaced, as the label says. */
   function redraw(analysis: Analysed, choice: TempoChoice, beatShift: number, from: number) {
@@ -70,21 +100,51 @@ export function SongDraftForm({ onCreate }: Props) {
     setText(songChart(bars, first))
   }
 
+  /** A file or a recording: both are bytes decodeAudioData can read. */
+  async function analyze(source: Blob, title: string, label: string, undecodable = FAILURE.undecodable) {
+    setState({ phase: 'working', file: label })
+    // Loaded on demand: the analysis is only for this form, and the worker
+    // it starts is its own chunk anyway.
+    const { analyzeSongFile } = await import('../editor/songImport.ts')
+    const result = await analyzeSongFile(source).catch(() => ({ ok: false, reason: 'undecodable' }) as const)
+    if (!alive.current) return
+    if (!result.ok) {
+      setState({ phase: 'failed', message: result.reason === 'undecodable' ? undecodable : FAILURE[result.reason] })
+      return
+    }
+    setState({ phase: 'ready', title, analysis: result })
+    redraw(result, 'found', 0, 0)
+  }
+
   async function handleFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    setState({ phase: 'working', file: file.name })
-    // Loaded on demand: the analysis is only for this form, and the worker
-    // it starts is its own chunk anyway.
-    const { analyzeSongFile } = await import('../editor/songImport.ts')
-    const result = await analyzeSongFile(file).catch(() => ({ ok: false, reason: 'undecodable' }) as const)
-    if (!result.ok) {
-      setState({ phase: 'failed', message: FAILURE[result.reason] })
+    await analyze(file, file.name.replace(/\.[^.]+$/, ''), file.name)
+  }
+
+  async function handleRecord() {
+    const started = await startTabRecording()
+    if (!alive.current) {
+      if (started.ok) started.recording.stop()
       return
     }
-    setState({ phase: 'ready', title: file.name.replace(/\.[^.]+$/, ''), analysis: result })
-    redraw(result, 'found', 0, 0)
+    if (!started.ok) {
+      setState({ phase: 'failed', message: RECORDING_FAILURE[started.reason] })
+      return
+    }
+    recording.current = started.recording
+    const begin = Date.now()
+    setElapsed(0)
+    setState({ phase: 'recording' })
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - begin) / 1000)), 1000)
+    // Ends on the button, on the browser's own "stop sharing", or at the
+    // time limit -- whatever was recorded until then is analysed.
+    const audio = await started.recording.finished
+    clearInterval(timer)
+    recording.current = null
+    if (!alive.current) return
+    await analyze(audio, 'YouTube の曲', 'YouTube の録音', '録音が読めませんでした（音が録れていないかもしれません）')
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -111,9 +171,57 @@ export function SongDraftForm({ onCreate }: Props) {
             className="visually-hidden"
             type="file"
             accept=".wav,.mp3,.m4a,.ogg,.flac,audio/*"
+            disabled={state.phase === 'recording' || state.phase === 'working'}
             onChange={(event) => void handleFile(event)}
           />
         </label>
+        <label className="chord-chart__label" htmlFor={linkId}>
+          YouTube のリンク
+        </label>
+        <input
+          id={linkId}
+          className="chord-chart__pattern"
+          value={link}
+          disabled={state.phase === 'recording'}
+          onChange={(event) => setLink(event.target.value)}
+          placeholder="https://www.youtube.com/watch?v=…"
+        />
+        {link.trim() !== '' && !videoId && <p className="song-draft__hint">YouTube のリンクとして読めません</p>}
+        {videoId && (
+          <>
+            <iframe
+              className="song-draft__player"
+              src={`https://www.youtube-nocookie.com/embed/${videoId}`}
+              title="YouTube"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowFullScreen
+            />
+            {state.phase === 'recording' ? (
+              <button type="button" className="chip" onClick={() => recording.current?.stop()}>
+                止めて解析する
+              </button>
+            ) : (
+              <>
+                <p className="song-draft__hint">
+                  「このタブの音を録る」で共有の画面が開きます。「タブの音声も共有」をオンにして共有し、動画を頭から再生してください。曲の長さだけ時間がかかります
+                </p>
+                <button
+                  type="button"
+                  className="chip"
+                  disabled={state.phase === 'working'}
+                  onClick={() => void handleRecord()}
+                >
+                  このタブの音を録る
+                </button>
+              </>
+            )}
+          </>
+        )}
+        {state.phase === 'recording' && (
+          <p className="song-draft__status" role="status">
+            録音中 {clock(elapsed)}。曲が終わったら「止めて解析する」を押してください
+          </p>
+        )}
         {state.phase === 'working' && (
           <p className="song-draft__status" role="status">
             「{state.file}」を解析しています…（長い曲だと十数秒かかります）
