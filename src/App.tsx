@@ -4,6 +4,7 @@ import { ScoreView } from './components/ScoreView'
 import { EditorPanel } from './components/EditorPanel'
 import { TabEditor } from './components/TabEditor'
 import { ScoreList } from './components/ScoreList'
+import type { SongDraft } from './components/SongDraftForm'
 import { VideoImport } from './components/VideoImport'
 import { useOsmd } from './score/useOsmd'
 import { useEditor } from './editor/useEditor.ts'
@@ -134,6 +135,15 @@ export default function App() {
     [editor],
   )
 
+  const handleSongDraft = useCallback(
+    ({ text, pattern, title, tempo }: SongDraft) => {
+      const outcome = importChordChart(text, pattern, title, tempo)
+      if (outcome.scores.length > 0) editor.importScores(outcome.scores)
+      setImportNotice(outcome.notice)
+    },
+    [editor],
+  )
+
   useEffect(() => {
     // Pasting an ASCII tab anywhere in the editor imports it as a new score,
     // through the same path as a .txt file so the two cannot drift. Text
@@ -220,6 +230,7 @@ export default function App() {
             // notice -- so there is no failure path to leave unshown here.
             onImportFile={(file) => void handleImportFile(file)}
             onChordChart={handleChordChart}
+            onSongDraft={handleSongDraft}
             notice={importNotice}
           />
           {mode === 'video' ? (

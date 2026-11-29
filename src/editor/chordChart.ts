@@ -15,9 +15,14 @@
  * 純関数 (テキスト → `Score`) なので、ブラウザ抜きで直接検査できる。
  * コード記号の解釈 (`parseChord`) と、位置の選び方 (`bassPosition`) は
  * 型の選択 (#104) や音声からの推定 (#107) でも使う前提で別に出している。
+ *
+ * `N.C.` (No Chord) はコードの無い所で、休符になる。曲の音声からの下書き
+ * (#108) は、コードが読めなかった拍をここに落とす -- 前のコードで埋めると、
+ * 推測で埋めた所と読めた所の見分けがつかなくなる。
  */
 
 import {
+  clampTempo,
   emptyScore,
   MAX_MEASURES,
   measureCapacity,
@@ -110,8 +115,19 @@ export function parseChord(symbol: string): Chord | null {
   return { symbol, root: root.pitchClass, bass, fifth }
 }
 
-/** コード進行: 小節ごとに、その小節を等分するコードの並び。 */
-export type Progression = Chord[][]
+/**
+ * コード進行: 小節ごとに、その小節を等分するコードの並び。null は `N.C.`
+ * (コード無し) で、その長さは休符になる。
+ */
+export type Progression = (Chord | null)[][]
+
+/** `N.C.` の書き方。`N.C`、`NC`、`N` も受ける。 */
+const NO_CHORD = /^N\.?C?\.?$/i
+
+/** 記号がコード無し (`N.C.`) か。 */
+export function isNoChord(symbol: string): boolean {
+  return NO_CHORD.test(symbol)
+}
 
 export type ChartParse =
   | { ok: true; bars: Progression }
@@ -147,8 +163,12 @@ export function parseChart(text: string, time: TimeSignature): ChartParse {
       bars.push(previous)
       continue
     }
-    const chords: Chord[] = []
+    const chords: (Chord | null)[] = []
     for (const symbol of symbols) {
+      if (isNoChord(symbol)) {
+        chords.push(null)
+        continue
+      }
       const chord = parseChord(symbol)
       if (!chord) return { ok: false, reason: 'unknown-chord', symbol }
       chords.push(chord)
@@ -158,6 +178,8 @@ export function parseChart(text: string, time: TimeSignature): ChartParse {
     }
     bars.push(chords)
   }
+  // N.C. だけの譜は、休符しかない譜面になる。作っても直す所が無い。
+  if (bars.every((bar) => bar.every((chord) => chord === null))) return { ok: false, reason: 'empty' }
   return { ok: true, bars }
 }
 
@@ -286,6 +308,7 @@ export function bassLine(
   // ルートの位置は先に全部決める: 経過音は次のコードの実際の高さを見る。
   let hand: number | null = null
   const roots = flat.map(({ chord }) => {
+    if (!chord) return null
     const position = bassPosition(tuning, chord.bass, hand)
     if (position.fret > 0) hand = position.fret
     return position
@@ -294,6 +317,10 @@ export function bassLine(
   const measures: Entry[][] = bars.map(() => [])
   flat.forEach(({ chord, bar, share }, index) => {
     const root = roots[index]
+    if (!chord || !root) {
+      measures[bar].push(...rests(share))
+      return
+    }
     const bass = midiFor(tuning, root.string, root.fret)
     const nextRoot = roots[index + 1]
     const next = nextRoot ? midiFor(tuning, nextRoot.string, nextRoot.fret) : null
@@ -305,11 +332,19 @@ export function bassLine(
   return measures
 }
 
+/** 8 分いくつぶんの休符を、長い音価から順に。 */
+function rests(eighths: number): Entry[] {
+  const entries: Entry[] = []
+  for (const size of [8, 4, 2, 1]) {
+    for (; eighths >= size; eighths -= size) entries.push({ kind: 'rest', ...DURATION_OF_EIGHTHS[size] })
+  }
+  return entries
+}
+
 export type ChordChartImport =
   | { ok: true; score: Score; chords: number }
   | Exclude<ChartParse, { ok: true }>
 
-/** コード譜から譜面を作る。拍子は 4/4、テンポは既定値。 */
 /**
  * 入力したコード進行を、譜面に残すコード記号にする (#105)。小節の中の
  * コードは小節を等分した位置に付く -- 音を刻んだのと同じ割り方。
@@ -317,15 +352,22 @@ export type ChordChartImport =
 function chordMarks(bars: Progression, time: TimeSignature): ChordMark[] {
   const capacity = measureCapacity(time)
   return bars.flatMap((bar, measure) =>
-    bar.map((chord, index) => ({ measure, at: (capacity / bar.length) * index, symbol: chord.symbol })),
+    bar.flatMap((chord, index) =>
+      chord ? [{ measure, at: (capacity / bar.length) * index, symbol: chord.symbol }] : [],
+    ),
   )
 }
 
+/**
+ * コード譜から譜面を作る。拍子は 4/4。テンポは渡されなければ既定値 --
+ * 曲の音声からの下書き (#108) は、本人が確かめたテンポを渡す。
+ */
 export function fromChordChart(
   text: string,
   title: string,
   pattern: Pattern = 'root-8',
   tuningName: TuningName = 'four',
+  tempo?: number,
 ): ChordChartImport {
   const base = emptyScore()
   const time = base.time
@@ -334,7 +376,14 @@ export function fromChordChart(
   const measures = bassLine(parsed.bars, time, TUNINGS[tuningName], pattern)
   return {
     ok: true,
-    score: { ...base, title, tuning: tuningName, measures, chords: chordMarks(parsed.bars, time) },
-    chords: parsed.bars.reduce((sum, bar) => sum + bar.length, 0),
+    score: {
+      ...base,
+      title,
+      tuning: tuningName,
+      tempo: tempo === undefined ? base.tempo : clampTempo(Math.round(tempo)),
+      measures,
+      chords: chordMarks(parsed.bars, time),
+    },
+    chords: parsed.bars.reduce((sum, bar) => sum + bar.filter(Boolean).length, 0),
   }
 }

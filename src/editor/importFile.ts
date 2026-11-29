@@ -219,8 +219,13 @@ async function read(file: File): Promise<ImportOutcome> {
  * same contract as one: scores to add plus what to say, never throwing, with
  * each refusal mapped to its notice here next to the others.
  */
-export function importChordChart(text: string, pattern: Pattern = 'root-8'): ImportOutcome {
-  const result = fromChordChart(text, 'コード進行から', pattern)
+export function importChordChart(
+  text: string,
+  pattern: Pattern = 'root-8',
+  title = 'コード進行から',
+  tempo?: number,
+): ImportOutcome {
+  const result = fromChordChart(text, title, pattern, 'four', tempo)
   if (!result.ok) {
     return {
       scores: [],

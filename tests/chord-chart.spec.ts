@@ -54,7 +54,7 @@ test.describe('コード進行の解釈', () => {
   const time = { beats: 4, beatType: 4 }
   const roots = (text: string) => {
     const result = parseChart(text, time)
-    return result.ok ? result.bars.map((bar) => bar.map((chord) => chord.symbol)) : result
+    return result.ok ? result.bars.map((bar) => bar.map((chord) => chord?.symbol ?? 'N.C.')) : result
   }
 
   test('| が小節線。行をまたいでも続き、空の小節は詰める', () => {
@@ -198,6 +198,55 @@ test.describe('ベースラインの型 (#104)', () => {
       if (!result.ok) continue
       for (const measure of result.score.measures) expect(measureFilled(measure)).toBe(96)
     }
+  })
+})
+
+test.describe('コード無し (N.C.)', () => {
+  const time = { beats: 4, beatType: 4 }
+  const shapes = (text: string, pattern: Pattern = 'root-8') => {
+    const result = fromChordChart(text, 'x', pattern)
+    if (!result.ok) throw new Error(result.reason)
+    expect(isScore(result.score)).toBe(true)
+    return result.score.measures.map((measure) =>
+      measure.map((entry) => (entry.kind === 'note' ? `${entry.notes[0].string}:${entry.notes[0].fret}` : `r${entry.value}`)).join(' '),
+    )
+  }
+
+  test('N.C. と書き方の揺れを読む', () => {
+    for (const symbol of ['N.C.', 'N.C', 'NC', 'N', 'n.c.']) {
+      const result = parseChart(`| C | ${symbol} |`, time)
+      expect(result.ok && result.bars[1], symbol).toEqual([null])
+    }
+  })
+
+  test('N.C. の長さは休符になり、コード記号は付かない', () => {
+    expect(shapes('| C | N.C. | F N.C. | N.C. G N.C. N.C. |')).toEqual([
+      '3:3 3:3 3:3 3:3 3:3 3:3 3:3 3:3',
+      'r1',
+      '4:1 4:1 4:1 4:1 r2',
+      'r4 4:3 4:3 r4 r4',
+    ])
+    const result = fromChordChart('| C | N.C. | F N.C. |', 'x')
+    expect(result.ok && result.chords).toBe(2)
+    expect(result.ok && result.score.chords.map((mark) => `${mark.measure}@${mark.at}:${mark.symbol}`)).toEqual([
+      '0@0:C',
+      '2@0:F',
+    ])
+  })
+
+  test('経過音は N.C. へは寄らない', () => {
+    expect(shapes('| C | N.C. |', 'approach')[0]).toBe('3:3 3:3 3:3 3:3 3:3 3:3 3:3 3:3')
+  })
+
+  test('N.C. だけの譜は作らない', () => {
+    expect(parseChart('| N.C. | N.C. |', time)).toEqual({ ok: false, reason: 'empty' })
+  })
+
+  test('テンポを渡せば譜面に入る (範囲に収める)', () => {
+    const found = fromChordChart('| C |', 'x', 'root-8', 'four', 97.4)
+    expect(found.ok && found.score.tempo).toBe(97)
+    const slow = fromChordChart('| C |', 'x', 'root-8', 'four', 1)
+    expect(slow.ok && slow.score.tempo).toBeGreaterThan(1)
   })
 })
 

@@ -33,7 +33,7 @@ passing is not the same as CI passing — the build and the print checks are not
 
 The only tests are the Playwright specs in `tests/` — `print.spec.ts` for imported files, and
 one spec per editor area for scores written in the app (`editor-input`, `library`,
-`import-export`, `midi`, `ascii-tab`, `chord-chart`, `chords`, `image-import`, `video-import`, `audio`, `beats`, `chord-estimate`, `playback`, `appearance`, sharing
+`import-export`, `midi`, `ascii-tab`, `chord-chart`, `chords`, `image-import`, `video-import`, `audio`, `beats`, `chord-estimate`, `song-draft`, `playback`, `appearance`, sharing
 `tests/helpers.ts`), plus `bundle.spec.ts` for what the first load is allowed to carry; there are no unit tests. `pnpm test:print` runs them all — it builds and
 serves the app itself, so it needs no running dev server.
 
@@ -209,6 +209,19 @@ detour keeps passing chords out, and a beat no template reaches `MIN_CORRELATION
 (no chord) rather than a plausible guess, so the person can tell guessed bars from read ones. A
 slash chord is only written when the bass chroma's winner holds a majority of the chord's run
 and is its third or fifth. `chordSymbol` spells the result so `parseChord` reads it back.
+
+`src/editor/songDraft.ts` turns #106 and #107 into a chord chart (#108): `analyzeSong` reads
+chords on three beat grids (found, half, double -- the tracker's octave errors are the person's
+one-word fix, not something to guess harder at), `songBars` cuts a grid into 4/4 bars from the
+downbeat plus the person's shift, and `songChart` writes at most `MAX_MEASURES` of them as the
+same `| C | Am |` text `parseChart` reads. The chart is the confirmation step: `SongDraftForm`
+shows tempo, downbeat and chords, and the score is only built (through `fromChordChart`, with
+the confirmed tempo) when the person presses 作る. Unread beats are `N.C.`, which `parseChart`
+turns into rests rather than stretching the previous chord over them. Decoding needs
+`OfflineAudioContext`, so it stays on the main thread (`songImport.ts`); the analysis runs in
+`songWorker.ts`. The entry point is separate from 「取り込む」 on purpose: that one transcribes a
+*solo bass* recording (audioImport.ts), and either input in the other path gives plausible
+nonsense.
 
 `src/editor/storage.ts` owns the saved scores: one key per score plus an index naming them and
 remembering which was open. Per-score keys are what let an edit write only the score being edited —

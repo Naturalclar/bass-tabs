@@ -544,6 +544,26 @@ body {
   resize: vertical;
 }
 
+.song-draft__confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.song-draft__hint,
+.song-draft__status {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--ui-muted);
+}
+
+.song-draft__status {
+  color: var(--ui-fg);
+}
+
 .sidebar__notice {
   margin: 0.4rem 0 0;
   font-size: 0.72rem;
