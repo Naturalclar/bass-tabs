@@ -38,3 +38,23 @@ test('OCR エンジンは初回ロードのチャンクに入らない', async (
   }
   expect(carrying, 'first-load scripts carrying the OCR engine').toEqual([])
 })
+
+/**
+ * コード認識の AI モデル (#122) のランタイムも同じ: onnxruntime-web は
+ * 「曲から作る」で AI モデルを選んだ人だけが Worker の中で読む。
+ * `_OrtCreateSession` はランタイム自身の関数名で、ライブラリのある所にしか無い。
+ */
+test('AI モデルのランタイムは初回ロードのチャンクに入らない', async ({ page, request }) => {
+  await page.goto(BASE_PATH)
+  await page.locator('.tab-editor').waitFor()
+  const sources = await page
+    .locator('script[src]')
+    .evaluateAll((nodes) => nodes.map((node) => (node as HTMLScriptElement).src))
+  expect(sources.length).toBeGreaterThan(0)
+  const carrying: string[] = []
+  for (const src of sources) {
+    const body = await (await request.get(src)).text()
+    if (body.includes('_OrtCreateSession')) carrying.push(new URL(src).pathname)
+  }
+  expect(carrying, 'first-load scripts carrying onnxruntime-web').toEqual([])
+})

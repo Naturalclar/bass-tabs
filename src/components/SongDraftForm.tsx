@@ -9,6 +9,7 @@ import {
   type SongAnalysis,
   type TempoChoice,
 } from '../editor/songDraft.ts'
+import type { ChordEngine } from '../editor/songEngine.ts'
 import type { SongFileAnalysis } from '../editor/songImport.ts'
 import { startTabRecording, type TabRecording, type TabRecordingStart } from '../editor/tabAudio.ts'
 import { videoIdOf } from '../editor/videoLink.ts'
@@ -25,7 +26,7 @@ type Analysed = Extract<SongAnalysis, { ok: true }>
 type State =
   | { phase: 'idle' }
   | { phase: 'recording' }
-  | { phase: 'working'; file: string }
+  | { phase: 'working'; file: string; engine: ChordEngine }
   | { phase: 'failed'; message: string }
   | { phase: 'ready'; title: string; analysis: Analysed }
 
@@ -34,6 +35,7 @@ const FAILURE: Record<Exclude<SongFileAnalysis, { ok: true }>['reason'], string>
   'too-short': '短すぎて拍が取れません（6 秒以上の曲にしてください）',
   silent: '音が入っていません',
   'no-pulse': '拍がはっきりしないので、コードを拍に割り当てられませんでした',
+  'model-unavailable': 'AI モデルを読み込めませんでした。ネットにつながっているか確かめるか、コード認識を「標準」にして試してください',
 }
 
 const RECORDING_FAILURE: Record<Extract<TabRecordingStart, { ok: false }>['reason'], string> = {
@@ -68,6 +70,7 @@ export function SongDraftForm({ onCreate }: Props) {
   const textId = useId()
   const patternId = useId()
   const linkId = useId()
+  const engineId = useId()
   const [state, setState] = useState<State>({ phase: 'idle' })
   const [tempo, setTempo] = useState<TempoChoice>('found')
   const [shift, setShift] = useState(0)
@@ -75,6 +78,7 @@ export function SongDraftForm({ onCreate }: Props) {
   const [text, setText] = useState('')
   const [pattern, setPattern] = useState<Pattern>('root-8')
   const [link, setLink] = useState('')
+  const [engine, setEngine] = useState<ChordEngine>('standard')
   const [elapsed, setElapsed] = useState(0)
   const recording = useRef<TabRecording | null>(null)
   const alive = useRef(true)
@@ -102,11 +106,11 @@ export function SongDraftForm({ onCreate }: Props) {
 
   /** A file or a recording: both are bytes decodeAudioData can read. */
   async function analyze(source: Blob, title: string, label: string, undecodable = FAILURE.undecodable) {
-    setState({ phase: 'working', file: label })
+    setState({ phase: 'working', file: label, engine })
     // Loaded on demand: the analysis is only for this form, and the worker
     // it starts is its own chunk anyway.
     const { analyzeSongFile } = await import('../editor/songImport.ts')
-    const result = await analyzeSongFile(source).catch(() => ({ ok: false, reason: 'undecodable' }) as const)
+    const result = await analyzeSongFile(source, engine).catch(() => ({ ok: false, reason: 'undecodable' }) as const)
     if (!alive.current) return
     if (!result.ok) {
       setState({ phase: 'failed', message: result.reason === 'undecodable' ? undecodable : FAILURE[result.reason] })
@@ -164,6 +168,19 @@ export function SongDraftForm({ onCreate }: Props) {
         <p className="song-draft__hint">
           バンドの音が入った曲から、コードを読んでベースの下書きを作ります。ベースだけの録音は「取り込む」へ。
         </p>
+        <label className="chord-chart__label" htmlFor={engineId}>
+          コード認識
+        </label>
+        <select
+          id={engineId}
+          className="chord-chart__pattern"
+          value={engine}
+          disabled={state.phase === 'working' || state.phase === 'recording'}
+          onChange={(event) => setEngine(event.target.value as ChordEngine)}
+        >
+          <option value="standard">標準（3 和音と分数コード）</option>
+          <option value="model">AI モデル（7th なども読む・初回に約 17 MB）</option>
+        </select>
         <label className="chip" htmlFor={fileId}>
           曲の音声を選ぶ
           <input
@@ -224,7 +241,10 @@ export function SongDraftForm({ onCreate }: Props) {
         )}
         {state.phase === 'working' && (
           <p className="song-draft__status" role="status">
-            「{state.file}」を解析しています…（長い曲だと十数秒かかります）
+            「{state.file}」を解析しています…
+            {state.engine === 'model'
+              ? '（AI モデルは初回に約 17 MB を読み込みます。長い曲だと数十秒かかります）'
+              : '（長い曲だと十数秒かかります）'}
           </p>
         )}
         {state.phase === 'failed' && (

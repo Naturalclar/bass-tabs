@@ -15,7 +15,7 @@
  * Web Worker からもそのまま呼べる。
  */
 
-import { trackSong } from './beats.ts'
+import { trackSong, type BeatTrack } from './beats.ts'
 import { chordSymbol, estimateChords } from './chordEstimate.ts'
 import { MAX_MEASURES } from './model.ts'
 
@@ -70,19 +70,33 @@ export function beatGrids(
   }
 }
 
+/**
+ * 拍の時刻から拍ごとのコード記号を読むもの (返る配列は拍の数 - 1)。
+ * 標準はテンプレート照合 (#107)、もう 1 つは ChordMini のモデル (#122)。
+ */
+export type ChordReader = (beats: number[]) => (string | null)[]
+
+/** #107 のテンプレート照合で読む。 */
+export function templateReader(samples: Float32Array, sampleRate: number): ChordReader {
+  return (beats) =>
+    estimateChords(samples, sampleRate, beats).chords.map((chord) => (chord ? chordSymbol(chord) : null))
+}
+
 /** 曲の PCM を解析する。数分の曲で数秒かかるので、画面からは Worker で呼ぶ。 */
 export function analyzeSong(samples: Float32Array, sampleRate: number): SongAnalysis {
   const track = trackSong(samples, sampleRate)
   if (!track.ok) return track
+  return analyzeTrack(track, templateReader(samples, sampleRate))
+}
+
+/** 拍の推定が済んだ曲を、3 通りの格子それぞれで `read` に読ませる。 */
+export function analyzeTrack(track: BeatTrack, read: ChordReader): SongAnalysis {
   const grids = beatGrids(track.bpm, track.beats, track.downbeat)
-  const read = (grid: Omit<BeatGrid, 'chords'>): BeatGrid => ({
-    ...grid,
-    chords: estimateChords(samples, sampleRate, grid.beats).chords.map((chord) => (chord ? chordSymbol(chord) : null)),
-  })
+  const withChords = (grid: Omit<BeatGrid, 'chords'>): BeatGrid => ({ ...grid, chords: read(grid.beats) })
   return {
     ok: true,
     downbeatConfident: track.downbeatConfident,
-    grids: { half: read(grids.half), found: read(grids.found), double: read(grids.double) },
+    grids: { half: withChords(grids.half), found: withChords(grids.found), double: withChords(grids.double) },
   }
 }
 

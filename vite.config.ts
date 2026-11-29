@@ -9,4 +9,7 @@ export default defineConfig({
   // a difference you discover in production.
   base: BASE_PATH,
   plugins: [react()],
+  // The song worker loads the chord model's runtime with a dynamic import
+  // (#122), and code-splitting inside a worker needs ES module output.
+  worker: { format: 'es' },
 })

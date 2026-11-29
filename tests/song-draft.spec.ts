@@ -303,3 +303,47 @@ test('共有に音が入っていなければ、音声の共有をオンにす�
   await expect(panel.getByRole('status')).toContainText('「タブの音声も共有」をオンにして')
   await expect(panel.getByRole('button', { name: 'このタブの音を録る' })).toBeEnabled()
 })
+
+/**
+ * コード認識を「AI モデル」にしたとき (#122)。モデル (17 MB) は Hugging Face
+ * から本物を読む -- WASM の読み込み、特徴量、推論、拍への割り当てを通しで
+ * 確かめられるのはここだけなので、このテストはネットにつながっている必要がある。
+ * 合成の曲は 3 和音とルートだけなので、根音が合っていることを見る
+ * (7th などが付くかはモデル次第)。
+ */
+test('コード認識を AI モデルにして、曲のコードを読む', async ({ page }) => {
+  test.setTimeout(180_000)
+  await openEditor(page)
+  await page.getByText('曲から作る').click()
+  await page.locator('.song-draft').getByLabel('コード認識').selectOption({ label: 'AI モデル（7th なども読む・初回に約 17 MB）' })
+  await page.setInputFiles('.song-draft input[type="file"]', {
+    name: 'テスト曲.wav',
+    mimeType: 'audio/wav',
+    buffer: wavBytes(song(PROGRESSION)),
+  })
+  const form = page.locator('.song-draft__confirm')
+  await expect(form.getByRole('status')).toContainText('「テスト曲」: 全 12 小節', { timeout: 150_000 })
+  const chart = form.getByLabel('コード進行', { exact: true })
+  const text = await chart.inputValue()
+  const roots = text
+    .split(/[|\n]/)
+    .map((cell) => cell.trim())
+    .filter((cell) => cell !== '')
+    .map((cell) => /^[A-G][#b]?(m(?!aj))?/.exec(cell)?.[0])
+  expect(roots, text).toEqual(PROGRESSION)
+})
+
+test('AI モデルが読み込めなければ、理由を出して標準を勧める', async ({ page }) => {
+  await page.route('https://huggingface.co/**', (route) => route.fulfill({ status: 503, body: '' }))
+  await openEditor(page)
+  await page.getByText('曲から作る').click()
+  await page.locator('.song-draft').getByLabel('コード認識').selectOption('model')
+  await page.setInputFiles('.song-draft input[type="file"]', {
+    name: 'テスト曲.wav',
+    mimeType: 'audio/wav',
+    buffer: wavBytes(song(PROGRESSION.slice(0, 4))),
+  })
+  await expect(page.locator('.song-draft').getByRole('status')).toContainText('AI モデルを読み込めませんでした', {
+    timeout: 60_000,
+  })
+})
